@@ -14,7 +14,7 @@ try: import win32cred
 except ImportError: win32cred=None
 try: import win32crypt
 except ImportError: win32crypt=None
-TOKEN=uuid.uuid4().hex; JOBS={}; LOCK=threading.RLock(); META=[]; META_AT=0; MAIL={}; PORT=0; DELEGATED_BUDGET=0.; MAX_DELEGATED_BUDGET=20.; MAX_DELEGATED_ACTIVE=3; MAX_DELEGATIONS=10; ROOT_COUNTS={};AUTO_WAIT={}
+TOKEN=uuid.uuid4().hex; JOBS={}; LOCK=threading.RLock(); META=[]; META_AT=0; META_BY_ID={}; META_PUBLIC=[]; META_LOCK=threading.RLock(); MAIL={}; PORT=0; DELEGATED_BUDGET=0.; MAX_DELEGATED_BUDGET=20.; MAX_DELEGATED_ACTIVE=3; MAX_DELEGATIONS=10; ROOT_COUNTS={};AUTO_WAIT={}
 BASE=Path(getattr(sys,'_MEIPASS',Path(__file__).parent)); HTML=BASE/'studio.html'
 MAIL_PATH=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'RelayStudio'/'mailbox.json'
 PREFS_PATH=MAIL_PATH.with_name('preferences.json')
@@ -129,7 +129,7 @@ def persist_mail():
  except OSError:pass
 
 CREDENTIAL_TARGET='Relay Studio/Anthropic API'
-AUTH_CACHE={}; AUTH_COOLDOWN={}
+AUTH_CACHE={}; AUTH_COOLDOWN={}; AUTH_CREDIT_COOLDOWN={}
 def read_credential():
  # Read the encrypted user-bound backup first (written on every successful save).
  if win32crypt is not None:
@@ -246,30 +246,42 @@ def choose_auth(body,excluded=None,models=False):
    if e.code not in (400,401,403,429):raise
    AUTH_COOLDOWN[ident]=time.time()+60
    continue
+ if rows and all(AUTH_CREDIT_COOLDOWN.get(auth_id(row['key'],row['workspace']),0)>time.time() for row in rows):raise ValueError('Insufficient credits on all configured API keys.')
  if last:raise last
  raise ValueError('Aucune clé API disponible actuellement. Vérifie la liste de clés.')
+def credit_failure(text):
+ t=str(text or '').casefold()
+ return any(x in t for x in ('insufficient credits','credit balance is too low','credit balance is insufficient','out of credits','insufficient credit balance','credit balance exhausted','not enough credits','credits insuffisants','crédits insuffisants'))
+
 def early_auth_failure(text):
  t=str(text or '').casefold()
- return any(x in t for x in ('authentication_error','invalid x-api-key','invalid api key','incorrect api key','rate_limit_error','rate limit exceeded','insufficient credits','credit balance is too low','api error: 401','api error: 403','api error: 429','not scoped to a workspace'))
+ return credit_failure(t) or any(x in t for x in ('authentication_error','invalid x-api-key','invalid api key','incorrect api key','rate_limit_error','rate limit exceeded','insufficient credits','credit balance is too low','api error: 401','api error: 403','api error: 429','not scoped to a workspace'))
 def result_event(o,resumed=False,meter=None,model=None,allow_fallback=True):
  meter=meter or TurnUsage();est=meter.estimate(o.get('usage') or {},model,allow_fallback)
- return {'type':'result',**est,'error':o.get('is_error',False),'text':o.get('result',''),'denied':o.get('permission_denials',[])}
+ return {'type':'result',**est,'error':o.get('is_error',False),'text':o.get('result',''),'blocked':'credits' if o.get('is_error') and credit_failure(o.get('result')) else None,'denied':o.get('permission_denials',[])}
 
 def sessions(force=False):
- global META,META_AT
- with LOCK:
-  if force or not META or time.time()-META_AT>10:
-   META=core.scan_sessions(); META_AT=time.time()
-  return [{k:v for k,v in m.items() if k!='file'} | {'project':core.project_key(m['cwd']),'projectName':core.project_title(core.project_key(m['cwd']))} for m in {x['id']:x for x in reversed(META)}.values()]
+ global META,META_AT,META_BY_ID,META_PUBLIC
+ with META_LOCK:
+  if force or not META_AT or time.monotonic()-META_AT>10:
+   META=core.scan_sessions(MAIL_PATH.with_name('session-index.json'));META_AT=time.monotonic()
+   META_BY_ID={x['id']:x for x in reversed(META)}
+   META_PUBLIC=[{k:v for k,v in m.items() if k!='file'} | {'project':core.project_key(m['cwd']),'projectName':core.project_title(core.project_key(m['cwd']))} for m in META_BY_ID.values()]
+  return META_PUBLIC
+
 def lookup(sid):
- sessions(); return next((m for m in META if m['id']==sid),None)
+ sessions();return META_BY_ID.get(sid)
+
 def cache_stats(sid,model=None):
  m=lookup(sid) if sid else None
  return summarize(read_calls(m['file']) if m else [],model)
 def resolved_directory(sid, supplied=None):
  m=lookup(sid) if sid else None
  if m:
-  m=core.get_meta(Path(m['file'])) or m
+  p=Path(m['file'])
+  try:
+   if p.stat().st_mtime!=m['mtime']:m=core.get_meta(p) or m
+  except OSError:pass
   current=m.get('cwd','')
   # Explicit different existing directories remain a deliberate manual choice.
   if not supplied or supplied==m.get('initial_cwd') or not Path(supplied).is_dir():supplied=current
@@ -288,7 +300,8 @@ def delegated_scope_cost(root):
  return sum(max(0,j.spent_upper if j.done else max(j.budget,j.spent_upper)) for j in JOBS.values() if j.delegated and j.root==root)
 def job_snapshot(j):
  with j.lock:
-  return {'id':j.id,'sid':j.sid,'done':j.done,'started':j.started,'model':j.model,'pending':len(j.pending),'requests':[{'id':k,'request':v} for k,v in j.pending.items()],'queued':len(j.queue),'events':len(j.events),'delegated':j.delegated,'origin':j.origin,'results':[e for e in j.events if e['type']=='result'],'failed':any(e.get('error') for e in j.events if e['type'] in ('result','done'))}
+  if j.done and not j.events_read_at:j.events_read_at=time.monotonic()
+  return {'id':j.id,'sid':j.sid,'done':j.done,'started':j.started,'model':j.model,'pending':len(j.pending),'requests':[{'id':k,'request':v} for k,v in j.pending.items()],'queued':len(j.queue),'events':len(j.events),'delegated':j.delegated,'origin':j.origin,'results':[e for e in j.events if e['type']=='result'],'blocked':next((e.get('blocked') for e in reversed(j.events) if e.get('blocked')),None),'failed':any(e.get('error') for e in j.events if e['type'] in ('result','done'))}
 def route_message(sender,target,text,kind,source_id=None):
  global DELEGATED_BUDGET
  with LOCK:
@@ -444,7 +457,7 @@ def config(cwd):
 
 class Job:
  def __init__(self,body):
-  self.id=uuid.uuid4().hex;self.sid=str(uuid.uuid4()) if body.get('fork') else (body.get('sid') or str(uuid.uuid4()));self.events=[];self.lock=threading.RLock();self.proc=None;self.done=False;self.cancel=False;self.pending={};self.queue=[];self.inflight=1;self.accepting=True;self.model=body.get("model");self.body=body;self.started=time.time();self.thread=threading.Thread(target=self.run,daemon=True);self.cwd=body.get('cwd','');self.run_mode=body.get('mode');self.budget=float(body.get('budget',0));self.effort=body.get('effort');self.delegated=bool(body.get('delegated'));self.origin=body.get('origin');self.root=body.get('root') or self.id;self.auth_key=None;self.auth_workspace='';self.cache_policy=body.get('cache_policy','auto');self.spent_upper=0.;self.return_delivery=bool(body.get('return_delivery'));self.reply_to=set([self.origin] if self.origin and not self.return_delivery else [])
+  self.id=uuid.uuid4().hex;self.sid=str(uuid.uuid4()) if body.get('fork') else (body.get('sid') or str(uuid.uuid4()));self.events=[];self.events_read_at=0;self.events_compacted=False;self.lock=threading.RLock();self.proc=None;self.done=False;self.cancel=False;self.pending={};self.queue=[];self.inflight=1;self.accepting=True;self.model=body.get("model");self.body=body;self.started=time.time();self.thread=threading.Thread(target=self.run,daemon=True);self.cwd=body.get('cwd','');self.run_mode=body.get('mode');self.budget=float(body.get('budget',0));self.effort=body.get('effort');self.delegated=bool(body.get('delegated'));self.origin=body.get('origin');self.root=body.get('root') or self.id;self.auth_key=None;self.auth_workspace='';self.cache_policy=body.get('cache_policy','auto');self.spent_upper=0.;self.return_delivery=bool(body.get('return_delivery'));self.reply_to=set([self.origin] if self.origin and not self.return_delivery else [])
  def add(self,event):
   with self.lock:self.events.append(event)
  def send(self,obj):
@@ -463,7 +476,7 @@ class Job:
     self.inflight+=1;self.add({'type':'user_sent','id':mid,'blocks':blocks(content),'forced':True});return {'id':mid,'state':'sent'}
    self.queue.append(item);self.add({'type':'queued','id':mid,'blocks':blocks(content)});return {'id':mid,'state':'queued'}
  def run(self):
-  self.auth_excluded=set()
+  self.auth_excluded=set();self.credit_excluded=set()
   for _ in range(20):
    self.retry_auth=False
    self.run_attempt()
@@ -533,10 +546,13 @@ class Job:
     elif typ=='result':
      if o.get('is_error') and turns==0 and not tool_seen and not any(sum((u.get(k,0) or 0) for k in ('input_tokens','output_tokens','cache_read_input_tokens','cache_creation_input_tokens')) for _,u in meter.rows.values()) and not any((o.get('usage') or {}).get(k,0) for k in ('input_tokens','output_tokens','cache_read_input_tokens','cache_creation_input_tokens')) and early_auth_failure(o.get('result')):
       ident=auth_id(key,ws);self.auth_excluded.add(ident);AUTH_COOLDOWN[ident]=time.time()+60
+      if credit_failure(o.get('result')):self.credit_excluded.add(ident);AUTH_CREDIT_COOLDOWN[ident]=time.time()+60
       if any(auth_id(x['key'],x['workspace']) not in self.auth_excluded for x in auth_candidates(b)):
-       self.retry_auth=True;self.add({'type':'warning','text':'Connexion API refusée avant exécution ; basculement vers la prochaine clé.'})
+       self.retry_auth=True;self.add({'type':'warning','text':'Crédits insuffisants ; tentative avec la prochaine clé.' if credit_failure(o.get('result')) else 'Connexion API refusée avant exécution ; basculement vers la prochaine clé.'})
        if self.proc.stdin and not self.proc.stdin.closed:self.proc.stdin.close()
        continue
+     if o.get('is_error') and credit_failure(o.get('result')):
+      ident=auth_id(key,ws);AUTH_COOLDOWN[ident]=AUTH_CREDIT_COOLDOWN[ident]=time.time()+60
      if not o.get('is_error'):
       with LOCK:
        for note in notes:note.update(processed=True,state='delivered')
@@ -560,12 +576,14 @@ class Job:
    if self.queue:self.add({'type':'queue_cancelled','ids':[x['id'] for x in self.queue]})
    warnings=[x for x in err if 'connectors are disabled' in x];errors=[x for x in err if 'connectors are disabled' not in x];
    if warnings:self.add({'type':'warning','text':'Connecteurs cloud Claude.ai indisponibles avec une clé API ; les intégrations locales restent disponibles.'})
-   self.add({'type':'done','code':code,'cancelled':self.cancel,'error':'\n'.join(errors[-12:]) if code and not self.cancel else ''})
-  except Exception as e:self.add({'type':'done','code':-1,'error':str(e),'cancelled':self.cancel})
+   self.add({'type':'done','code':code,'cancelled':self.cancel,'error':'\n'.join(errors[-12:]) if code and not self.cancel else '','blocked':'credits' if code and credit_failure(' '.join(errors)) else None})
+  except Exception as e:
+   blocked=credit_failure(e)
+   self.add({'type':'done','code':-1,'error':str(e),'blocked':'credits' if blocked else None,'cancelled':self.cancel})
   finally:
    if self.retry_auth:
     self.proc=None;self.auth_key=None;self.accepting=True;self.pending.clear();return
-   self.done=True;self.body={};self.auth_key=None;self.pending.clear()
+   self.done=True;self.body={};self.auth_key=None;self.pending.clear();self.queue.clear();self.proc=None
    with LOCK:
     failed=any(e.get('error') for e in self.events if e['type'] in ('result','done')) or self.cancel
     for note in MAIL.get(self.sid,[]):
@@ -616,7 +634,9 @@ class Handler(BaseHTTPRequestHandler):
    if p=='/api/events':
     j=JOBS.get(q.get('id',[''])[0]);idx=int(q.get('since',['0'])[0]);
     if not j:return self.response({'error':'Tâche introuvable'},404)
-    with j.lock:return self.response({'events':j.events[idx:],'next':len(j.events),'done':j.done,'sid':j.sid})
+    with j.lock:
+     if j.done and not j.events_read_at:j.events_read_at=time.monotonic()
+     return self.response({'events':j.events[idx:],'next':len(j.events),'done':j.done,'sid':j.sid})
    return self.response({'error':'Route inconnue'},404)
   except Exception as e:return self.response({'error':str(e)},500)
  def do_POST(self):
@@ -713,10 +733,18 @@ def update_worker():
   if PREFS.get('autoUpdateDownload',False) and UPDATES.state=='available' and UPDATES.info and not UPDATES.info.get('unverified'):UPDATES.download()
   time.sleep(30)
 
+def trim_completed_events(now=None):
+ now=time.monotonic() if now is None else now
+ with LOCK:
+  for j in JOBS.values():
+   if j.done and j.events_read_at and not j.events_compacted and now-j.events_read_at>=300:
+    with j.lock:
+     j.events=[e for e in j.events if e.get('type') in ('result','done','auth_profile')];j.events_compacted=True
+
 def queue_worker():
  while True:
   time.sleep(1)
-  try:dispatch_waiting();recover_active_reports()
+  try:dispatch_waiting();recover_active_reports();trim_completed_events()
   except Exception:pass
 
 def relay_windows():

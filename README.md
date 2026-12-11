@@ -8,12 +8,12 @@ A Windows desktop workspace for Claude Code. Bring your own Anthropic API key, p
 
 ## What you can do
 
-- Browse local projects, conversations and nested sessions.
+- Browse local projects, conversations and nested sessions. A persistent local metadata index speeds up subsequent launches; transcripts are not duplicated or modified.
 - Resume work with Claude Code, including supported skills, plugins and MCP tools.
-- Track active sessions, tool activity, questions and image previews.
+- Track active sessions, tool activity, questions and image previews. Adaptive polling and bounded inactive history caches reduce background work.
 - Send messages between sessions and resume agents automatically within configured limits. Return reports can reach an established requesting session across worktrees; unrelated cross-project launches require the corresponding Full Access preference.
 - Choose your model and reasoning effort. Relay does not downgrade them to reduce costs. Inspect context and request native compaction with optional focus instructions.
-- Store multiple personal API keys in priority order, with safe fallback before execution.
+- Store multiple personal API keys in priority order, with safe fallback before execution and a visible blocked status when credits run out. Tasks that have already started are not replayed automatically.
 - Track estimated daily spending, cache usage and tokens in the PC's local time zone. Daily history survives restarts and updates. Set independent rolling spending and concurrency limits.
 - Use the English interface by default, switch to French in Settings, and configure keyboard shortcuts.
 

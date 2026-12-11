@@ -71,27 +71,59 @@ def get_meta(path):
                 if r.get('sessionId')==sid and not r.get('isSidechain') and not r.get('isMeta') and r.get('type') in ('user','assistant') and r.get('cwd'):
                     cwd=r['cwd']; branch=r.get('gitBranch',''); latest=True
             except Exception: pass
-        if not latest and (not cwd or not Path(cwd).is_dir()):
-            for r in records(path):
+        if not latest:
+            for r in reverse_records(path):
                 if r.get('sessionId')==sid and not r.get('isSidechain') and not r.get('isMeta') and r.get('type') in ('user','assistant') and r.get('cwd'):
-                    cwd=r['cwd']; branch=r.get('gitBranch','')
+                    cwd=r['cwd']; branch=r.get('gitBranch',''); break
         return {'id':sid,'file':str(path),'cwd':cwd,'initial_cwd':initial_cwd,'branch':branch,'title':custom or title or first or 'Conversation sans titre','mtime':path.stat().st_mtime,'parent':parent}
     except (OSError,ValueError): return None
 
 _META_CACHE={}
-def scan_sessions():
-    found=[];seen=set()
-    for p in ROOT.glob('*/*.jsonl'):
-        if p.name.startswith('agent-'): continue
-        try:
-            st=p.stat();stamp=(st.st_mtime_ns,st.st_size);key=str(p);seen.add(key)
-            cached=_META_CACHE.get(key)
-            if cached and cached[0]==stamp:m=cached[1]
-            else:m=get_meta(p);_META_CACHE[key]=(stamp,m)
-            if m:found.append(m)
-        except OSError:continue
-    for key in set(_META_CACHE)-seen:_META_CACHE.pop(key,None)
-    return sorted(found,key=lambda r:r['mtime'],reverse=True)
+_META_CACHE_ROOT=None
+_META_LOCK=threading.RLock()
+_INDEX_VERSION=2
+
+def scan_sessions(index_path=None):
+    """Cache metadata only; transcripts remain the source of truth."""
+    global _META_CACHE_ROOT
+    index_path=Path(index_path) if index_path else None
+    root_key=(str(ROOT.resolve()),str(index_path) if index_path else '')
+    with _META_LOCK:
+        changed=False
+        if _META_CACHE_ROOT!=root_key:
+            _META_CACHE.clear(); _META_CACHE_ROOT=root_key
+            if index_path:
+                try:
+                    obj=json.loads(index_path.read_text(encoding='utf-8'))
+                    if obj.get('version')==_INDEX_VERSION and obj.get('root')==root_key[0]:
+                        for k,v in obj.get('entries',{}).items():
+                            if isinstance(v,list) and len(v)==2 and isinstance(v[0],list) and isinstance(v[1],dict) and {'id','file','cwd','mtime','title'}<=v[1].keys() and v[1]['file']==k:
+                                _META_CACHE[k]=(tuple(v[0]),v[1])
+                except (OSError,ValueError,TypeError,AttributeError):pass
+        found=[];seen=set()
+        for p in ROOT.glob('*/*.jsonl'):
+            if p.name.startswith('agent-'): continue
+            try:
+                st=p.stat();stamp=(st.st_mtime_ns,st.st_size);key=str(p);seen.add(key)
+                cached=_META_CACHE.get(key)
+                if cached and cached[0]==stamp:m=cached[1]
+                else:
+                    m=get_meta(p);changed=True
+                    if m:_META_CACHE[key]=(stamp,m)
+                    else:_META_CACHE.pop(key,None)
+                if m:found.append(m)
+            except OSError:continue
+        for key in set(_META_CACHE)-seen:_META_CACHE.pop(key,None);changed=True
+        if changed and index_path:
+            tmp=index_path.with_name(index_path.name+'-'+uuid.uuid4().hex+'.tmp')
+            try:
+                index_path.parent.mkdir(parents=True,exist_ok=True)
+                tmp.write_text(json.dumps({'version':_INDEX_VERSION,'root':root_key[0],'entries':_META_CACHE},ensure_ascii=False),encoding='utf-8');os.replace(tmp,index_path)
+            except OSError:pass
+            finally:
+                try:tmp.unlink(missing_ok=True)
+                except OSError:pass
+        return sorted(found,key=lambda r:r['mtime'],reverse=True)
 
 def reverse_records(path,chunk=1024*1024):
     """Read JSONL from newest backwards, without scanning the entire transcript."""
@@ -103,10 +135,14 @@ def reverse_records(path,chunk=1024*1024):
                 buf=f.read(length)+carry;lines=buf.split(b'\n');carry=lines.pop(0)
                 for line in reversed(lines):
                     if line.strip():
-                        try:yield json.loads(line)
+                        try:
+                            rec=json.loads(line)
+                            if isinstance(rec,dict):yield rec
                         except (ValueError,UnicodeDecodeError):pass
             if carry.strip():
-                try:yield json.loads(carry)
+                try:
+                    rec=json.loads(carry)
+                    if isinstance(rec,dict):yield rec
                 except (ValueError,UnicodeDecodeError):pass
     except OSError:return
 
