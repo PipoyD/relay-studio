@@ -49,7 +49,7 @@ def clean_preferences(data):
  for k in ('favorites','opened'):
   v=data.get(k)
   if isinstance(v,list):out[k]=[x for x in v[:2000] if isinstance(x,str) and len(x)<=4096]
- for k in ('sendOnEnter','rememberKey','autoMessages','autoUpdateCheck','autoUpdateDownload'):
+ for k in ('sendOnEnter','rememberKey','autoMessages','crossProjectMessages','autoUpdateCheck','autoUpdateDownload'):
   if isinstance(data.get(k),bool):out[k]=data[k]
  return out
 
@@ -277,7 +277,15 @@ def resolved_directory(sid, supplied=None):
   raise ValueError('Dossier introuvable : '+str(supplied or '(non renseigné)')+'. Aucun autre worktree ne sera utilisé automatiquement.')
  return str(Path(supplied))
 def same_project(a,b):
+ if not a or not b:return False
  return os.path.normcase(os.path.normpath(core.project_key(a)))==os.path.normcase(os.path.normpath(core.project_key(b)))
+def established_peer(sender,target):
+ # A previously delivered request from the recipient authorizes a return report.
+ return any(n.get('from')==target and n.get('processed') and n.get('kind') in ('note','launch') for n in MAIL.get(sender,[]))
+def may_route(sender,target,kind,source_cwd,target_cwd):
+ return same_project(source_cwd,target_cwd) or PREFS.get('crossProjectMessages',False) or (kind=='note' and established_peer(sender,target))
+def delegated_scope_cost(root):
+ return sum(max(0,j.spent_upper if j.done else max(j.budget,j.spent_upper)) for j in JOBS.values() if j.delegated and j.root==root)
 def job_snapshot(j):
  with j.lock:
   return {'id':j.id,'sid':j.sid,'done':j.done,'started':j.started,'model':j.model,'pending':len(j.pending),'requests':[{'id':k,'request':v} for k,v in j.pending.items()],'queued':len(j.queue),'events':len(j.events),'delegated':j.delegated,'origin':j.origin,'results':[e for e in j.events if e['type']=='result'],'failed':any(e.get('error') for e in j.events if e['type'] in ('result','done'))}
@@ -290,10 +298,12 @@ def route_message(sender,target,text,kind,source_id=None):
   parent=JOBS.get(source_id)
   if not parent or parent.sid!=sender or parent.done or parent.cancel:parent=None
   notes=MAIL.setdefault(target,[])
-  existing=next((n for n in reversed(notes) if n.get('from')==sender and n.get('text')==text and n.get('kind')==kind and n.get('source_job')==source_id),None)
-  if existing:return {'ok':True,'state':existing.get('state','note_queued'),'launched':False,'job_id':existing.get('job_id'),'duplicate':True,'message':'Message déjà enregistré ; aucun lancement supplémentaire.'}
-  note={'id':uuid.uuid4().hex,'from':sender,'text':text,'time':time.time(),'processed':False,'kind':kind,'source_job':source_id,'state':'note_queued' if kind=='note' else 'launch_requested'}
-  notes.append(note);MAIL[target]=notes[-100:]
+  existing=next((n for n in reversed(notes) if n.get('from')==sender and n.get('text')==text and n.get('kind')==kind and (n.get('source_job')==source_id or not n.get('processed'))),None)
+  if existing and (existing.get('processed') or existing.get('state') in ('waiting','starting','queued_to_running')):return {'ok':True,'state':existing.get('state','note_queued'),'launched':False,'job_id':existing.get('job_id'),'duplicate':True,'message':'Message déjà enregistré ; aucun lancement supplémentaire.'}
+  note=existing or {'id':uuid.uuid4().hex,'from':sender,'text':text,'time':time.time(),'processed':False,'kind':kind}
+  note.update(source_job=source_id,state='note_queued' if kind=='note' else 'launch_requested');note.pop('job_id',None)
+  if not existing:notes.append(note)
+  MAIL[target]=notes[-100:]
   def finish(state,message,job=None,launched=False):
    note.update(state=state,message=message)
    if job:note['job_id']=job.id
@@ -303,7 +313,7 @@ def route_message(sender,target,text,kind,source_id=None):
   if not parent or parent.run_mode!='bypassPermissions':return finish('launch_requested','Autorisation de lancement nécessaire dans ce mode.')
   try:cwd=active.cwd if active else resolved_directory(target)
   except ValueError as e:return finish('blocked',str(e))
-  if not same_project(parent.cwd,cwd):return finish('launch_requested','Projet différent : validation manuelle nécessaire.')
+  if not may_route(sender,target,kind,parent.cwd,cwd):return finish('launch_requested','Projet différent : active les échanges entre projets dans Agents, ou lance la session manuellement.')
   if ROOT_COUNTS.get(parent.root,0)>=int(PREFS.get('maxExchanges',MAX_DELEGATIONS)):return finish('blocked','Limite de 10 échanges délégués atteinte pour ce tour.')
   def defer(reason):
    if not parent.auth_key:return finish('blocked','Authentification source indisponible.')
@@ -323,7 +333,7 @@ def route_message(sender,target,text,kind,source_id=None):
   except ValueError as e:
    if 'simultanées' in str(e) or (spend_status()['reserved']>0 and spend_status()['limit']>spend_status()['window_max']):return defer(str(e))
    return finish('blocked',str(e))
-  if DELEGATED_BUDGET+budget>float(PREFS.get('delegatedBudget',MAX_DELEGATED_BUDGET)):return finish('blocked','Budget des délégations atteint.')
+  if delegated_scope_cost(parent.root)+budget>float(PREFS.get('delegatedBudget',MAX_DELEGATED_BUDGET)):return finish('blocked','Budget des délégations atteint.')
   if sum(1 for j in JOBS.values() if j.delegated and not j.done)>=int(PREFS.get('maxDelegated',MAX_DELEGATED_ACTIVE)):return defer('limite de délégations simultanées.')
   if not parent.auth_key:return finish('blocked','Authentification source indisponible.')
   j=Job({'sid':target,'cwd':cwd,'key':parent.auth_key,'workspace':parent.auth_workspace,'model':parent.model,'mode':parent.run_mode,'effort':parent.effort,'budget':budget,'cache_policy':parent.cache_policy,'content':[{'type':'text','text':'Reprends la session et traite le message inter-session Relay reçu.'}],'origin':sender,'root':parent.root,'delegated':True,'return_delivery':kind=='note'})
@@ -331,6 +341,18 @@ def route_message(sender,target,text,kind,source_id=None):
   result=finish('starting','Session cible mise en route (processus en démarrage).',j,True)
   j.thread.start()
   return result
+def recover_active_reports():
+ with LOCK:
+  if not PREFS.get('autoMessages',True):return
+  for j in list(JOBS.values()):
+   if j.done or j.cancel or j.run_mode!='bypassPermissions' or not j.proc:continue
+   for note in MAIL.get(j.sid,[]):
+    if note.get('processed') or note.get('job_id')==j.id or note.get('id') in AUTO_WAIT or note.get('kind')!='note' or note.get('state')!='launch_requested':continue
+    sender=note.get('from');m=lookup(sender) if sender else None
+    if not m or not may_route(sender,j.sid,'note',m.get('cwd'),j.cwd):continue
+    content=[{'type':'text','text':'Message inter-session Relay de '+str(sender)+':\n'+str(note.get('text',''))}]
+    if j.submit(content,False,note=note):note.update(state='queued_to_running',job_id=j.id,message='Rapport livré automatiquement à la session active.');persist_mail()
+
 def dispatch_waiting():
  global DELEGATED_BUDGET
  with LOCK:
@@ -359,7 +381,7 @@ def dispatch_waiting():
    except ValueError as e:
     if 'simultanées' not in str(e) and not (spend_status()['reserved']>0 and spend_status()['limit']>spend_status()['window_max']):end('blocked',str(e))
     continue
-   if DELEGATED_BUDGET+budget>float(PREFS.get('delegatedBudget',MAX_DELEGATED_BUDGET)):end('blocked','Budget des délégations atteint.');continue
+   if delegated_scope_cost(w['root'])+budget>float(PREFS.get('delegatedBudget',MAX_DELEGATED_BUDGET)):end('blocked','Budget des délégations atteint.');continue
    j=Job({'sid':target,'cwd':w['cwd'],'key':w['key'],'workspace':w['workspace'],'model':w['model'],'mode':w['mode'],'effort':w['effort'],'budget':budget,'cache_policy':w['cache_policy'],'content':[{'type':'text','text':'Reprends et traite les messages inter-sessions Relay reçus.'}],'origin':w['sender'],'root':w['root'],'delegated':True,'return_delivery':kind=='note'})
    JOBS[j.id]=j;DELEGATED_BUDGET+=budget;end('starting','Session redémarrée automatiquement depuis la file.',j);j.thread.start()
 
@@ -475,8 +497,7 @@ class Job:
     is_compact=bool(b.get('content') and b['content'][0].get('type')=='text' and re.match(r'^/(?:compact|context)(?:\s|$)',b['content'][0].get('text','')))
     notes=[] if is_compact else [n for n in MAIL.get(self.sid,[]) if not n.get('processed')][-20:]
     for note in notes:
-     if note.get('id') in AUTO_WAIT:
-      AUTO_WAIT.pop(note['id'],None);note.update(state='starting',job_id=self.id)
+     AUTO_WAIT.pop(note.get('id'),None);note.update(state='starting',job_id=self.id)
     if notes:persist_mail()
     if not self.return_delivery:
      self.reply_to.update(n.get('from') for n in notes if n.get('kind')=='launch' and n.get('from') not in (None,'user',self.sid))
@@ -695,7 +716,7 @@ def update_worker():
 def queue_worker():
  while True:
   time.sleep(1)
-  try:dispatch_waiting()
+  try:dispatch_waiting();recover_active_reports()
   except Exception:pass
 
 def relay_windows():

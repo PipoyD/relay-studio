@@ -348,11 +348,38 @@ EFFORT={'Auto · défaut':None,'Faible':'low','Moyen':'medium','Élevé':'high',
 COL.update(bg='#141719',side='#1b1e20',panel='#222729',line='#343b3e',ink='#efeeea',muted='#a1aaa8',accent='#86d1b4',blue='#aac9dc',danger='#f09b9a')
 PREF=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'Relay'/'preferences.json'
 
+from functools import lru_cache
+
+@lru_cache(maxsize=2048)
 def project_key(cwd):
-    p=Path(cwd) if cwd else Path.home(); parts=p.parts
+    p=Path(cwd) if cwd else Path.home()
+    try:
+        p=p.resolve()
+    except OSError:pass
+    # Git's common directory identifies ordinary clones, nested directories,
+    # and linked worktrees even when their working directories differ.
+    for folder in (p,*p.parents):
+        marker=folder/'.git'
+        try:
+            if marker.is_dir():return str(folder)
+            if marker.is_file():
+                line=marker.read_text(encoding='utf-8').strip()
+                if line.lower().startswith('gitdir:'):
+                    gitdir=Path(line.split(':',1)[1].strip())
+                    if not gitdir.is_absolute():gitdir=folder/gitdir
+                    common=gitdir/'commondir'
+                    if common.is_file():
+                        directory=Path(common.read_text(encoding='utf-8').strip())
+                        if not directory.is_absolute():directory=gitdir/directory
+                        directory=directory.resolve()
+                        if directory.name.lower()=='.git':return str(directory.parent)
+                        return str(directory)
+                    return str(folder)
+        except (OSError,ValueError):continue
+    parts=p.parts
     for i,part in enumerate(parts):
         if part.casefold()=='.claude' and i+1<len(parts) and parts[i+1].casefold()=='worktrees': return str(Path(*parts[:i]))
-    if 'scratch-workspaces' in str(p).casefold(): return 'Espaces temporaires Claude'
+    if 'scratch-workspaces' in str(p).casefold(): return str(p)
     return str(p)
 
 def project_title(p):
