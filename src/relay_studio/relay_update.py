@@ -2,31 +2,54 @@
 import hashlib,json,os,re,subprocess,sys,threading,time,urllib.error,urllib.parse,urllib.request,uuid
 from pathlib import Path
 
-VERSION = "3.7"
-BUILD_LABEL = "3.7 RC7"
+VERSION = "3.7.0-rc.13"
 REPO = "PipoyD/relay-studio"
-API = "https://api.github.com/repos/" + REPO + "/releases/latest"
+API = "https://api.github.com/repos/" + REPO + "/releases"
 MAX_BYTES = 180 * 1024 * 1024
 HEADERS = {"User-Agent": "Relay-Studio/" + VERSION, "Accept": "application/vnd.github+json"}
+_SEMVER = re.compile(r"v?(\d+)\.(\d+)(?:\.(\d+))?(?:-rc\.?(\d+))?", re.I)
 
 def version_tuple(tag):
-    m = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?", str(tag))
-    return tuple(int(x or 0) for x in m.groups()) if m else None
+    """(major, minor, patch, final, rc): a release candidate sorts before its final version."""
+    m = _SEMVER.fullmatch(str(tag or "").strip())
+    if not m:return None
+    a,b,c,rc = m.groups()
+    return (int(a),int(b),int(c or 0),0 if rc else 1,int(rc or 0))
 
-def select_release(data):
+def version_label(version):
+    v = version_tuple(version)
+    if not v:return str(version)
+    return "%d.%d.%d" % v[:3] + ("" if v[3] else " RC%d" % v[4])
+
+def exe_name(version):
+    """Readable executable name, e.g. Relay-Studio-3.7.0-RC8.exe."""
+    return "Relay-Studio-" + version_label(version).replace(" ","-") + ".exe"
+
+BUILD_LABEL = version_label(VERSION)
+EXE_NAME = exe_name(VERSION)
+DEFAULT_CHANNEL = "stable" if version_tuple(VERSION)[3] else "test"
+
+def select_release(data, channel="stable"):
     v = version_tuple(data.get("tag_name"))
-    if not v or v <= version_tuple(VERSION) or data.get("draft") or data.get("prerelease"):
+    if not v or v <= version_tuple(VERSION) or data.get("draft"):
+        return None
+    if (data.get("prerelease") or not v[3]) and channel != "test":
         return None
     tag = data["tag_name"]
-    names = {"Relay-Studio.exe", "Relay-Studio-" + tag.lstrip("v") + ".exe"}
+    names = {"Relay-Studio.exe", "Relay-Studio-" + tag.lstrip("v") + ".exe", exe_name(tag)}
     for asset in data.get("assets", []):
         digest = str(asset.get("digest", ""))
         url = str(asset.get("browser_download_url", ""))
         size = asset.get("size")
         expected = "https://github.com/" + REPO + "/releases/download/" + tag + "/" + str(asset.get("name"))
         if asset.get("name") in names and url == expected and re.fullmatch(r"sha256:[0-9a-f]{64}", digest) and isinstance(size,int) and 0 < size <= MAX_BYTES:
-            return {"version": tag.lstrip("v"), "url":url,"sha256":digest[7:],"size":size,"page":"https://github.com/"+REPO+"/releases/tag/"+tag}
-    return {"version":tag.lstrip("v"),"page":"https://github.com/"+REPO+"/releases/tag/"+tag,"unverified":True}
+            return {"version": tag.lstrip("v"), "label": version_label(tag), "notes": str(data.get("body") or "")[:4000], "url":url,"sha256":digest[7:],"size":size,"page":"https://github.com/"+REPO+"/releases/tag/"+tag}
+    return {"version":tag.lstrip("v"),"label":version_label(tag),"notes":str(data.get("body") or "")[:4000],"page":"https://github.com/"+REPO+"/releases/tag/"+tag,"unverified":True}
+
+def best_release(items, channel="stable"):
+    """Newest acceptable release from the GitHub releases list."""
+    found = [(version_tuple(d.get("tag_name")), r) for d in items if isinstance(d,dict) for r in [select_release(d, channel)] if r]
+    return max(found, key=lambda x: x[0])[1] if found else None
 
 def checksum(path):
     with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -35,15 +58,16 @@ class Updates:
     def __init__(self,root):
         self.root=Path(root);self.lock=threading.RLock();self.info=None;self.path=None;self.busy=False;self.checked=0;self.error="";self.state="idle"
     def snapshot(self):
-        with self.lock:return {"current":BUILD_LABEL,"release":self.info,"state":self.state,"checked":self.checked,"error":self.error,"installable":bool(getattr(sys,"frozen",False) and os.name=="nt")}
-    def check(self):
+        with self.lock:return {"current":BUILD_LABEL,"version":VERSION,"release":self.info,"state":self.state,"checked":self.checked,"error":self.error,"installable":bool(getattr(sys,"frozen",False) and os.name=="nt")}
+    def check(self, channel=None):
+        channel = channel if channel in ("stable","test") else DEFAULT_CHANNEL
         with self.lock:
             if self.busy:return self.snapshot()
             self.busy=True;self.state="checking";self.error=""
         try:
             try:
-                with urllib.request.urlopen(urllib.request.Request(API,headers=HEADERS),timeout=15) as r:data=json.loads(r.read(2_000_000))
-                info=select_release(data)
+                with urllib.request.urlopen(urllib.request.Request(API+"?per_page=20",headers=HEADERS),timeout=15) as r:data=json.loads(r.read(4_000_000))
+                info=best_release(data if isinstance(data,list) else [], channel)
             except urllib.error.HTTPError as e:
                 if e.code!=404:raise
                 info=None

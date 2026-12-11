@@ -48,7 +48,7 @@ class LocalHTTPTests(unittest.TestCase):
    with patch.object(studio,'OUTBOX',out),patch.object(studio,'JOBS',{}),patch.object(studio,'AUTO_WAIT',{}),patch.object(studio,'UPDATING',False):
     server=studio.ThreadingHTTPServer(('127.0.0.1',0),studio.Handler)
     t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
-    base='http://127.0.0.1:'+str(server.server_address[1])
+    studio.PORT=server.server_address[1];base='http://127.0.0.1:'+str(server.server_address[1])
     try:
      with self.assertRaises(urllib.error.HTTPError) as err:urllib.request.urlopen(base+'/api/outbox',timeout=2)
      self.assertEqual(err.exception.code,403)

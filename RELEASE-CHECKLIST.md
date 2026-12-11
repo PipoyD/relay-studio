@@ -1,11 +1,14 @@
 # Release checklist
 
+Current candidate: 3.7.0 RC13.
+
 ## Before approval
 
 - [x] Run offline regression tests for session routing, cost estimates, date boundaries,
   credential fallback, verified updates, context settings, and budget reservations.
 - [x] Generate English and French interfaces and check both JavaScript bundles.
-- [x] Build the Windows executable and run its offline self-test.
+- [x] Build the Windows executable.
+- [ ] Run the RC13 packaged self-test in an isolated environment.
 - [x] Run the isolated browser UI fixture: context settings, budget controls, draft isolation, recovery menu and blocked status.
 - [x] Test debounced window lifecycle, close preferences, custom usage calendar and currency formatting.
 - [ ] Verify the actual Windows notification area icon, notification display, open and exit actions.
@@ -18,6 +21,8 @@
 - [x] Verify single-instance state locking, encrypted rendezvous and refusal to shut down active work.
 - [ ] Check simultaneous sessions and inter-session return reports under realistic workload.
 - [ ] Verify credential persistence and update on a clean Windows installation.
+- [x] Run all 156 Python regression tests, including session replay, security, branching and rewind.
+- [ ] Validate file rewind, session branching and export in a real project with explicit user approval.
 - [ ] Obtain maintainer approval before publishing a stable release.
 - [ ] Publish the approved executable, checksum, release notes, and matching source tag.
 

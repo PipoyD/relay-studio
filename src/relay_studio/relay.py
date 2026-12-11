@@ -161,7 +161,11 @@ def transcript(path):
     return list(out)
 
 def exe_path():
-    return shutil.which('claude') or next((str(p) for p in (Path.home()/'.local/bin/claude.exe',Path.home()/'.local/bin/claude') if p.exists()),None)
+    found=shutil.which('claude.exe') or shutil.which('claude')
+    if found:return found
+    local=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'AppData/Local')))
+    candidates=(Path.home()/'.local/bin/claude.exe',Path.home()/'.local/bin/claude',local/'Microsoft/WinGet/Links/claude.exe',local/'Programs/claude/claude.exe',Path.home()/'scoop/shims/claude.exe')
+    return next((str(p) for p in candidates if p.is_file()),None)
 
 class RelayLegacy(ctk.CTk):
     def __init__(self):

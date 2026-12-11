@@ -4,7 +4,7 @@
 
 A Windows desktop workspace for Claude Code. Bring your own Anthropic API key, pick up existing local conversations and manage several development sessions from one interface.
 
-**Development status:** 3.7 RC7 is being tested. Public downloads will appear in [Releases](https://github.com/PipoyD/relay-studio/releases) once the build is approved.
+**Development status:** 3.7.0 RC13 is the current release candidate. Download available builds from [Releases](https://github.com/PipoyD/relay-studio/releases). Release candidates are intended for testing, not production use.
 
 ## What you can do
 
@@ -15,6 +15,8 @@ A Windows desktop workspace for Claude Code. Bring your own Anthropic API key, p
 - Choose your model and reasoning effort. Relay does not downgrade them to reduce costs. See recent context usage, set a native automatic compaction threshold per session or globally, and request native compaction with optional focus instructions.
 - Store multiple personal API keys in priority order, with safe fallback before execution and a visible blocked status when credits run out. Tasks that have already started are not replayed automatically.
 - Track estimated daily spending, cache usage and tokens in the PC's local time zone. Daily history survives restarts and updates. Set independent rolling spending and concurrency limits, including a safety reserve. Relay reduces the native request budget and blocks new turns at the configured threshold.
+- Manage conversations with rename, search, Markdown export and session branching. Edit a sent message without modifying the original transcript; preview supported file reversions and confirm before applying them.
+- Answer questions and tool permissions directly above the composer. Review queued messages, sub-agent progress, task lists and file diffs; use slash commands and open files in Explorer.
 - Use the English interface by default, switch to French in Settings, and configure keyboard shortcuts. The Windows notification area lets you reopen Relay while it works in the background. Choose whether closing the window keeps Relay running or quits after active work finishes.
 
 ## Getting started
@@ -38,13 +40,13 @@ The executable is written to `dist/`. Claude Code and Python remain external dep
 
 ## Updates
 
-One backend owns the local data directory at a time. Launching Relay again reopens the existing workspace instead of creating independent budget reservations. Quit Relay from Settings before switching builds; quitting is blocked while work is active. Close older preview builds before starting RC2 because they predate the instance lock.
+One backend owns the local data directory at a time. Launching Relay again reopens the existing workspace instead of creating independent budget reservations. Quit Relay before switching builds. You can wait for active sessions to finish or explicitly stop them before exiting.
 
-Relay checks the repository's stable GitHub releases. An optional setting downloads verified updates automatically. Installation requires a restart and will only proceed when no session or queued task is active. The Windows executable asset must have a SHA-256 digest published by GitHub. Relay keeps a previous executable as a backup.
+Relay checks GitHub releases using the configured stable or test channel. Release candidates default to the test channel. An optional setting downloads verified updates automatically. Installation requires a restart and will only proceed when no session or queued task is active. The Windows executable asset must have a SHA-256 digest published by GitHub. Relay keeps a previous executable as a backup.
 
 ## Privacy and billing
 
-Your conversations, settings, usage history, recoverable messages and saved API credentials stay on your machine. Recoverable message bodies (including attached images) are stored locally until they are successfully handled or marked resolved. Saved keys use Windows Credential Manager and a DPAPI-encrypted backup. Relay uses the installed Claude Code executable and does not collect Claude.ai login tokens. Each user pays for their own API usage.
+Your conversations, settings, usage history, recoverable messages and saved API credentials stay on your machine. Recoverable message bodies (including attached images) are stored locally until they are successfully handled or marked resolved. Saved keys use Windows Credential Manager and a DPAPI-encrypted backup. Relay passes the key to Claude Code through its key helper instead of placing it directly in the child process environment. Relay uses the installed Claude Code executable and does not collect Claude.ai login tokens. Each user pays for their own API usage.
 
 The spending figures are estimates, not invoices. Requests already in flight can exceed an estimated limit. Check Anthropic Console for actual billing. Full Access allows local tool execution, including file changes, so use it only in trusted projects. Fallback keys are intended for authorized credentials, not for evading provider restrictions.
 
@@ -59,10 +61,10 @@ src/relay_studio/ Application source and interface
 tests/           Local tests
 ```
 
+## Workspace controls
+
+The context ring beside Send opens per-session context and compaction settings. The Usage panel displays daily estimated costs, the rolling budget and session spending; raw token counts, history and PC resource diagnostics are expandable. Integrations are grouped by skill category and type, with local search.
+
 ## License
 
 [MIT](LICENSE)
-
-### Workspace controls
-
-The context ring beside Send opens per-session context and compaction settings. The Usage panel displays daily estimated costs, the rolling budget and session spending; raw token counts, history and PC resource diagnostics are expandable. Integrations are grouped by skill category and type, with local search.

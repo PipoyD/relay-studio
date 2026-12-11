@@ -15,6 +15,14 @@ class DailyUsageTests(unittest.TestCase):
   v=day_summary(rows,now=when.timestamp(),day_of=lambda t:datetime.fromtimestamp(t,tz).date());self.assertEqual(v['date'],'2026-12-11');self.assertEqual(v['cost'],1)
  def test_empty_day_and_future(self):
   now=datetime(2026,12,11).timestamp();self.assertEqual(day_summary([], '2030-01-01', now)['date'],'2026-12-11');self.assertEqual(day_summary([], '2026-10-10', now)['cost'],0)
+ def test_since_and_nodata(self):
+  now=datetime(2026,12,11,12);rows=[self.row(now-timedelta(days=2)),self.row(now)]
+  v=day_summary(rows,now=now.timestamp());self.assertEqual(v['since'],'2026-12-09');self.assertFalse(v['nodata'])
+  self.assertEqual([d['date'] for d in v['recent'] if d.get('nodata')],['2026-12-05','2026-12-06','2026-12-07','2026-12-08'])
+  self.assertFalse(any(d.get('nodata') for d in v['recent'] if d['date']>='2026-12-09'))
+  old=day_summary(rows,'2026-12-01',now.timestamp());self.assertTrue(old['nodata']);self.assertEqual(old['cost'],0)
+  tracked=day_summary(rows,'2026-12-10',now.timestamp());self.assertFalse(tracked['nodata']);self.assertEqual(tracked['cost'],0)
+  empty=day_summary([],now=now.timestamp());self.assertIsNone(empty['since']);self.assertFalse(empty['nodata']);self.assertEqual(sum(bool(d.get('nodata')) for d in empty['recent']),6)
  def test_ledger_reload(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'usage.jsonl';w=datetime(2026,12,11,12);p.write_text(json.dumps(self.row(w))+'\n');reloaded=[json.loads(line) for line in p.read_text().splitlines()];self.assertEqual(day_summary(reloaded,now=w.timestamp())['cost'],1)

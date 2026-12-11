@@ -65,6 +65,8 @@ class WorkerTests(unittest.TestCase):
   self.stack.enter_context(patch.object(studio.core,'exe_path',return_value='mock-claude.exe'))
   self.stack.enter_context(patch.object(studio,'persist_mail'))
   self.stack.enter_context(patch.object(studio,'cache_stats',return_value={}))
+  # Fixture sessions have no transcript on disk; the --resume pre-check is covered in test_resume_check.py.
+  self.stack.enter_context(patch.object(studio,'resume_missing',return_value=None))
  def execute(self,script):
   proc=FakeProcess(script)
   with patch.object(studio.subprocess,'Popen',return_value=proc):self.j.run()
@@ -104,11 +106,38 @@ class WorkerTests(unittest.TestCase):
    self.j.submit([{'type':'text','text':'force'}],True)
    self.j.submit([{'type':'text','text':'queue'}])
    yield assistant('a');yield result()
+   for _ in range(200):
+    if len(proc.stdin.messages)>=2:break
+    time.sleep(.01)
    self.assertEqual(len(proc.stdin.messages),2)
    yield assistant('b');yield result()
+   for _ in range(200):
+    if len(proc.stdin.messages)>=3:break
+    time.sleep(.01)
    self.assertEqual(len(proc.stdin.messages),3)
    yield assistant('c');yield result()
   p=self.execute(script)
   self.assertEqual(len(p.stdin.messages),3)
   self.assertEqual(self.out.list(),[])
+ def test_queued_compact_sent_alone(self):
+  def script(proc):
+   self.j.submit([{'type':'text','text':'one'}])
+   self.j.submit([{'type':'text','text':'/compact keep tests'}])
+   self.j.submit([{'type':'text','text':'two'}])
+   self.j.submit([{'type':'text','text':'three'}])
+   yield assistant('a');yield result()
+   yield assistant('b');yield result()
+   yield assistant('c');yield result()
+   yield assistant('d');yield result()
+  p=self.execute(script)
+  texts=[[b['text'] for b in m['message']['content'] if b['type']=='text'] for m in p.stdin.messages]
+  self.assertEqual(texts[1],['one'])
+  self.assertEqual(texts[2],['/compact keep tests'])
+  self.assertEqual(texts[3][0],'two');self.assertEqual(texts[3][-1],'three')
+  self.assertEqual(len(p.stdin.messages),4)
+  self.assertTrue(p.stdin.closed)
+ def test_solo_command_detection(self):
+  self.assertTrue(studio.solo_command([{'type':'text','text':'/compact'}]))
+  self.assertFalse(studio.solo_command([{'type':'text','text':'/compact'},{'type':'image','source':{}}]))
+  self.assertFalse(studio.solo_command([{'type':'text','text':'fix /compact'}]))
 if __name__=='__main__':unittest.main()

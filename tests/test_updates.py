@@ -8,7 +8,19 @@ class ReleaseTests(unittest.TestCase):
  def release(self,tag='v3.8',digest=None):
   data=b'fixture'; return {'tag_name':tag,'draft':False,'prerelease':False,'assets':[{'name':'Relay-Studio.exe','digest':digest or 'sha256:'+hashlib.sha256(data).hexdigest(),'size':len(data),'browser_download_url':f'https://github.com/{u.REPO}/releases/download/{tag}/Relay-Studio.exe'}]}
  def test_valid(self):self.assertEqual(u.select_release(self.release())['version'],'3.8')
- def test_old(self):self.assertIsNone(u.select_release(self.release('v3.7')))
+ def test_old(self):self.assertIsNone(u.select_release(self.release('v3.7.0-rc.7'),'test'))
+ def test_rc_order(self):
+  self.assertLess(u.version_tuple('v3.7.0-rc.8'),u.version_tuple('v3.7.0-rc.9'));self.assertLess(u.version_tuple('v3.7.0-rc.9'),u.version_tuple('v3.7.0'))
+ def test_channels(self):
+  rc=dict(self.release('v3.7.0-rc.99'),prerelease=True)
+  self.assertIsNone(u.select_release(rc,'stable'));self.assertEqual(u.select_release(rc,'test')['label'],'3.7.0 RC99')
+ def test_best_release(self):
+  items=[dict(self.release('v3.7.0-rc.9'),prerelease=True),self.release('v3.8'),dict(self.release('v3.9.0-rc.1'),prerelease=True)]
+  self.assertEqual(u.best_release(items,'stable')['version'],'3.8');self.assertEqual(u.best_release(items,'test')['version'],'3.9.0-rc.1')
+ def test_exe_name(self):self.assertEqual(u.exe_name('v3.7.0-rc.8'),'Relay-Studio-3.7.0-RC8.exe');self.assertEqual(u.exe_name('3.7.0'),'Relay-Studio-3.7.0.exe')
+ def test_readable_asset(self):
+  d=self.release('v3.8');d['assets'][0]['name']='Relay-Studio-3.8.0.exe';d['assets'][0]['browser_download_url']='https://github.com/'+u.REPO+'/releases/download/v3.8/Relay-Studio-3.8.0.exe'
+  self.assertNotIn('unverified',u.select_release(d))
  def test_prerelease(self):self.assertIsNone(u.select_release(dict(self.release(),prerelease=True)))
  def test_no_digest(self):self.assertTrue(u.select_release(self.release(digest='bad'))['unverified'])
  def test_wrong_url(self):
