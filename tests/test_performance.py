@@ -44,4 +44,23 @@ class InterfaceLanguageTests(unittest.TestCase):
   expected=['Resume last task','Request a change, analysis, or new task…','Configure API','Effort: medium','Blocked: insufficient credits','Search for a model…']
   for label,value in zip(labels,expected):self.assertEqual(translate(label),value)
 
+class ResourceTests(unittest.TestCase):
+ def test_caps_with_explicit_lower_limit(self):
+  from relay_resources import parallel_limit
+  self.assertEqual(parallel_limit({}),4);self.assertEqual(parallel_limit({'resourceMode':'eco','maxParallel':8}),2);self.assertEqual(parallel_limit({'resourceMode':'performance','maxParallel':8}),8);self.assertEqual(parallel_limit({'resourceMode':'balanced','maxParallel':1}),1)
+ def test_mode_preference_is_validated(self):
+  self.assertEqual(studio.clean_preferences({'resourceMode':'eco'}),{'resourceMode':'eco'});self.assertNotIn('resourceMode',studio.clean_preferences({'resourceMode':'invalid'}))
+ def test_snapshots_incremental_and_preserve_billing(self):
+  j=studio.Job({'budget':5});j.add({'type':'delta','text':'fixture'});j.add({'type':'result','cost':.2,'blocked':'credits','error':True});result=studio.job_snapshot(j);self.assertEqual(result['results'][0]['cost'],.2);self.assertEqual(result['blocked'],'credits');self.assertTrue(result['failed']);self.assertEqual(result['events'],2)
+ def test_discovery_omits_known_jobs_and_old_finished_turns(self):
+  a=studio.Job({'sid':'a','budget':5,'delegated':True});a.done=True;b=studio.Job({'sid':'a','budget':5,'delegated':True});c=studio.Job({'sid':'c','budget':5});c.add({'type':'result','blocked':'credits','error':True});c.done=True
+  with patch.object(studio,'JOBS',{j.id:j for j in [a,b,c]}):
+   self.assertEqual({j['id'] for j in studio.discover_jobs()}, {b.id,c.id});self.assertEqual([j['id'] for j in studio.discover_jobs([b.id])],[c.id])
+ def test_cache_stats_calls_cached_until_file_changes(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d)/'s.jsonl';p.write_text('{}');studio.cached_calls.cache_clear()
+   with patch.object(studio,'read_calls',return_value=[]) as read:
+    studio.local_calls(p);studio.local_calls(p);self.assertEqual(read.call_count,1);p.write_text('{}\n');studio.local_calls(p);self.assertEqual(read.call_count,2)
+  studio.cached_calls.cache_clear()
+
 if __name__=='__main__':unittest.main()
