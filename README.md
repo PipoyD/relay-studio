@@ -2,6 +2,8 @@
 
 # Relay Studio
 
+[English](README.md) | [Français](README.fr.md)
+
 A Windows desktop workspace for Claude Code. Bring your own Anthropic API key, pick up existing local conversations and manage several development sessions from one interface.
 
 **Development status:** 3.7.0 RC13 is the current release candidate. Download available builds from [Releases](https://github.com/PipoyD/relay-studio/releases). Release candidates are intended for testing, not production use.
@@ -19,24 +21,31 @@ A Windows desktop workspace for Claude Code. Bring your own Anthropic API key, p
 - Answer questions and tool permissions directly above the composer. Review queued messages, sub-agent progress, task lists and file diffs; use slash commands and open files in Explorer.
 - Use the English interface by default, switch to French in Settings, and configure keyboard shortcuts. The Windows notification area lets you reopen Relay while it works in the background. Choose whether closing the window keeps Relay running or quits after active work finishes.
 
-## Getting started
+## Installation
 
-Relay requires Windows, [Claude Code](https://code.claude.com/docs/en/setup), Python 3.11 or later, and your own [Anthropic Console](https://platform.claude.com/) API key. A workspace ID may also be required.
+**Windows 10 or 11 (64-bit)** is the target platform. Install [Claude Code](https://code.claude.com/docs/en/setup), [Git for Windows](https://git-scm.com/download/win) and [Python 3.11 or later](https://www.python.org/downloads/windows/). Relay uses Microsoft Edge for its desktop window and your own [Anthropic API key](https://platform.claude.com/).
 
-To run the current source, clone the repository and open PowerShell in its root:
+1. Download the Windows executable from [Releases](https://github.com/PipoyD/relay-studio/releases). No Python packages need to be installed for this build.
+2. Launch Relay Studio and open Settings. Enter your API key and, if required, its workspace ID.
+3. Choose a working folder, set a spending limit and start or resume a session.
+
+For detailed prerequisites, troubleshooting, source installation and build instructions, see the [installation guide](docs/INSTALLATION.md).
+
+## Develop from source
 
 ```powershell
 python -m pip install -r requirements.txt
 ./scripts/run.ps1
 ```
 
-To build the Windows executable locally:
+To build the Windows executable:
 
 ```powershell
+python -m pip install -r requirements-build.txt
 ./scripts/build.ps1
 ```
 
-The executable is written to `dist/`. Claude Code and Python remain external dependencies.
+The executable is written to `dist/`. Claude Code, Git and Python remain external requirements. See the [installation guide](docs/INSTALLATION.md) for verification and update instructions.
 
 ## Updates
 
@@ -56,6 +65,7 @@ Relay Studio is an independent project. It is not affiliated with or endorsed by
 
 ```text
 assets/          App icon and artwork
+docs/            Installation and troubleshooting
 scripts/         Development and build scripts
 src/relay_studio/ Application source and interface
 tests/           Local tests
