@@ -1,7 +1,9 @@
 from pathlib import Path
+from relay_update import BUILD_LABEL
 r=Path(__file__).parent
 p=r/'studio-base.html'
 s=p.read_text(encoding='utf-8-sig');css=(r/'studio-premium.css').read_text(encoding='utf-8-sig');js=(r/'studio-premium.js').read_text(encoding='utf-8-sig')
+s=s.replace('{{BUILD_LABEL}}',BUILD_LABEL)
 s=s.replace('</style>',css+'\n.main{position:relative}.jump{bottom:135px;z-index:5}.mobile-menu{display:none}.codewrap.wrapped pre{white-space:pre-wrap;overflow-wrap:anywhere}.box.dragging{outline:2px solid var(--a)}.favorited{color:#cdd5a2}.jump.hide{display:none!important}@media(max-width:690px){.mobile-menu{display:inline-flex}.app.drawer .side{display:flex;position:fixed;inset:0 auto 0 0;width:265px;z-index:30;box-shadow:0 0 30px #000b}}\n</style>')
 s=s.replace('<header class="top">','<header class="top"><button class="icon mobile-menu" id="menu" title="Sessions"></button>')
 s=s.replace('</article></div><div class="composer">','</article></div><button class="jump hide" id="jump" title="Dernier message"></button><div class="composer">')

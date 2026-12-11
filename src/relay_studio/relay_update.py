@@ -3,6 +3,7 @@ import hashlib,json,os,re,subprocess,sys,threading,time,urllib.error,urllib.pars
 from pathlib import Path
 
 VERSION = "3.7"
+BUILD_LABEL = "3.7 RC7"
 REPO = "PipoyD/relay-studio"
 API = "https://api.github.com/repos/" + REPO + "/releases/latest"
 MAX_BYTES = 180 * 1024 * 1024
@@ -34,7 +35,7 @@ class Updates:
     def __init__(self,root):
         self.root=Path(root);self.lock=threading.RLock();self.info=None;self.path=None;self.busy=False;self.checked=0;self.error="";self.state="idle"
     def snapshot(self):
-        with self.lock:return {"current":VERSION,"release":self.info,"state":self.state,"checked":self.checked,"error":self.error,"installable":bool(getattr(sys,"frozen",False) and os.name=="nt")}
+        with self.lock:return {"current":BUILD_LABEL,"release":self.info,"state":self.state,"checked":self.checked,"error":self.error,"installable":bool(getattr(sys,"frozen",False) and os.name=="nt")}
     def check(self):
         with self.lock:
             if self.busy:return self.snapshot()

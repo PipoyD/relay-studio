@@ -57,7 +57,7 @@ def summarize(rows,model=None):
   prev=r
  # Require multiple observations and at least a 15% modeled write-cost margin.
  recommendation='1h' if len(rows)>=6 and gaps>=2 and sim1*2<sim5*1.25*.85 else '5m' if len(rows)>=6 else 'native'
- return {'calls':len(rows),'input':total,'read':reads,'write':writes,'hit_pct':round(100*reads/total,1) if total else 0,'max_context':max((context(r) for r in rows),default=0),'last_context':context(rows[-1]) if rows else 0,'largest_write':max((r['cache_creation_input_tokens'] for r in rows),default=0),'five':sum(r['five'] for r in rows),'hour':sum(r['hour'] for r in rows),'gaps':gaps,'recommendation':recommendation,'last_time':rows[-1]['time'] if rows else None,'recoverable':recoverable}
+ return {'calls':len(rows),'input':total,'read':reads,'write':writes,'hit_pct':round(100*reads/total,1) if total else 0,'max_context':max((context(r) for r in rows),default=0),'last_context':context(rows[-1]) if rows else 0,'last_model':rows[-1]['model'] if rows else None,'largest_write':max((r['cache_creation_input_tokens'] for r in rows),default=0),'five':sum(r['five'] for r in rows),'hour':sum(r['hour'] for r in rows),'gaps':gaps,'recommendation':recommendation,'last_time':rows[-1]['time'] if rows else None,'recoverable':recoverable}
 
 def configure(env,policy,stats):
  """Use documented scoped SDK settings, leaving global Claude settings untouched."""

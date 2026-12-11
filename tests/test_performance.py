@@ -47,7 +47,7 @@ class InterfaceLanguageTests(unittest.TestCase):
 class ResourceTests(unittest.TestCase):
  def test_caps_with_explicit_lower_limit(self):
   from relay_resources import parallel_limit
-  self.assertEqual(parallel_limit({}),4);self.assertEqual(parallel_limit({'resourceMode':'eco','maxParallel':8}),2);self.assertEqual(parallel_limit({'resourceMode':'performance','maxParallel':8}),8);self.assertEqual(parallel_limit({'resourceMode':'balanced','maxParallel':1}),1)
+  self.assertEqual(parallel_limit({}),8);self.assertEqual(parallel_limit({'resourceMode':'eco','maxParallel':8}),8);self.assertEqual(parallel_limit({'resourceMode':'performance','maxParallel':8}),8);self.assertEqual(parallel_limit({'resourceMode':'balanced','maxParallel':1}),1)
  def test_mode_preference_is_validated(self):
   self.assertEqual(studio.clean_preferences({'resourceMode':'eco'}),{'resourceMode':'eco'});self.assertNotIn('resourceMode',studio.clean_preferences({'resourceMode':'invalid'}))
  def test_snapshots_incremental_and_preserve_billing(self):

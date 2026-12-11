@@ -17,3 +17,7 @@ preferences.json
 mailbox.json
 usage.jsonl
 *.log
+
+outbox/
+
+instance.lock
