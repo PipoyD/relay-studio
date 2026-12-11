@@ -7,6 +7,7 @@ import re, math, hashlib
 from relay_cost import TurnUsage
 from relay_cache import read_calls,summarize,configure
 from relay_update import Updates
+from relay_usage import day_summary
 try: import win32gui, win32con
 except ImportError: win32gui=None;win32con=None
 try: import win32cred
@@ -90,7 +91,7 @@ def record_cost(j,event):
   LEDGER.append(row)
  return event
 
-def spend_status():
+def spend_status(day=None):
  with LOCK:
   hours=float(PREFS.get('limitHours',5));limit=float(PREFS.get('limitUsd',0));now=time.time()
   window=[r for r in LEDGER if r['time']>=now-hours*3600]
@@ -105,7 +106,9 @@ def spend_status():
    value=r.get('cost') if isinstance(r.get('cost'),(int,float)) else 0
    mid=r.get('model') or 'unknown';sid=r.get('sid') or ''
    by_model[mid]=by_model.get(mid,0)+value;by_session[sid]=by_session.get(sid,0)+value
-  return {'tokens':tokens,'by_model':by_model,'by_session':by_session,'total':sum_lower(LEDGER)+float(PREFS.get('carryCost',0)),'total_max':sum_upper(LEDGER)+float(PREFS.get('carryCost',0)),'carry':float(PREFS.get('carryCost',0)),'window_cost':sum_lower(window),'window_max':sum_upper(window),'reserved':reserved,'limit':limit,'hours':hours,'remaining':max(0,limit-sum_upper(window)-reserved) if limit else None,'unknown':unknown,'uncertain':uncertain,'calls':sum(r.get('calls',0) for r in LEDGER),'entries':len(LEDGER),'max_parallel':int(PREFS.get('maxParallel',8))}
+  daily=day_summary(LEDGER,day,now)
+  daily_today=daily if daily['date']==daily['today'] else day_summary(LEDGER,None,now)
+  return {'daily':daily,'daily_today':{'cost':daily_today['cost'],'cost_max':daily_today['cost_max']},'tokens':tokens,'by_model':by_model,'by_session':by_session,'total':sum_lower(LEDGER)+float(PREFS.get('carryCost',0)),'total_max':sum_upper(LEDGER)+float(PREFS.get('carryCost',0)),'carry':float(PREFS.get('carryCost',0)),'window_cost':sum_lower(window),'window_max':sum_upper(window),'reserved':reserved,'limit':limit,'hours':hours,'remaining':max(0,limit-sum_upper(window)-reserved) if limit else None,'unknown':unknown,'uncertain':uncertain,'calls':sum(r.get('calls',0) for r in LEDGER),'entries':len(LEDGER),'max_parallel':int(PREFS.get('maxParallel',8))}
 
 def admit_budget(requested):
  stats=spend_status()
@@ -381,7 +384,12 @@ def history(sid):
  if not m:return []
  result=deque(maxlen=400)
  for r in core.reverse_records(m['file']):
-  if r.get('isSidechain') or r.get('isMeta') or r.get('type') not in ('user','assistant'):continue
+  if r.get('isSidechain'):continue
+  if r.get('type')=='system' and r.get('subtype')=='compact_boundary':
+   meta=r.get('compactMetadata') or r.get('compact_metadata') or {};result.append({'role':'system','blocks':[{'type':'compact','pre_tokens':meta.get('preTokens',meta.get('pre_tokens',0)),'trigger':meta.get('trigger','')}],'time':r.get('timestamp')})
+   if len(result)>=400:break
+   continue
+  if r.get('isMeta') or r.get('type') not in ('user','assistant'):continue
   msg=r.get('message',{}); b=blocks(msg.get('content')) if isinstance(msg,dict) else []
   if b:result.append({'role':r['type'],'blocks':b,'time':r.get('timestamp')})
   if len(result)>=400:break
@@ -464,7 +472,7 @@ class Job:
    bridge={'mcpServers':{'relay_sessions':{'command':bridge_cmd,'args':bridge_args,'env':{'RELAY_PORT':str(PORT),'RELAY_TOKEN':TOKEN,'RELAY_SESSION':self.sid,'RELAY_JOB':self.id}}}}
    args+=['--mcp-config',json.dumps(bridge)]
    with LOCK:
-    is_compact=bool(b.get('content') and b['content'][0].get('type')=='text' and re.match(r'^/compact(?:\s|$)',b['content'][0].get('text','')))
+    is_compact=bool(b.get('content') and b['content'][0].get('type')=='text' and re.match(r'^/(?:compact|context)(?:\s|$)',b['content'][0].get('text','')))
     notes=[] if is_compact else [n for n in MAIL.get(self.sid,[]) if not n.get('processed')][-20:]
     for note in notes:
      if note.get('id') in AUTO_WAIT:
@@ -568,7 +576,7 @@ class Handler(BaseHTTPRequestHandler):
   if not self.auth():return self.response({'error':'Session locale non autorisée'},403)
   try:
    if p=='/api/updates':return self.response(UPDATES.snapshot())
-   if p=='/api/spending':return self.response(spend_status())
+   if p=='/api/spending':return self.response(spend_status(q.get('day',[''])[0]))
    if p=='/api/key-profiles':return self.response(profile_public())
    if p=='/api/preferences':return self.response(dict(PREFS))
    if p=='/api/credentials':
