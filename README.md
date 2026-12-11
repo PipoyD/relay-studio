@@ -15,7 +15,7 @@ A Windows desktop workspace for Claude Code. Bring your own Anthropic API key, p
 - Choose your model and reasoning effort. Relay does not downgrade them to reduce costs.
 - Store multiple personal API keys in priority order, with safe fallback before execution.
 - Track estimated spending, cache usage and tokens across restarts. Set spending and concurrency limits.
-- Use the French or English interface and configurable keyboard shortcuts.
+- Use the English interface by default, switch to French in Settings, and configure keyboard shortcuts.
 
 ## Getting started
 

@@ -564,7 +564,7 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/favicon.ico':
    body=(BASE/'relay-logo.ico').read_bytes();self.send_response(200);self.send_header('Content-Type','image/x-icon');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
   if p=='/':
-   page=BASE/'studio-en.html' if PREFS.get('language')=='en' and (BASE/'studio-en.html').exists() else HTML;body=page.read_bytes();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(body);return
+   page=BASE/'studio-en.html' if PREFS.get('language','en')=='en' and (BASE/'studio-en.html').exists() else HTML;body=page.read_bytes();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(body);return
   if not self.auth():return self.response({'error':'Session locale non autorisée'},403)
   try:
    if p=='/api/updates':return self.response(UPDATES.snapshot())
