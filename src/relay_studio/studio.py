@@ -6,6 +6,7 @@ import relay as core
 import re, math, hashlib
 from relay_cost import TurnUsage
 from relay_cache import read_calls,summarize,configure
+from relay_update import Updates
 try: import win32gui, win32con
 except ImportError: win32gui=None;win32con=None
 try: import win32cred
@@ -20,6 +21,7 @@ SECRET_PATH=MAIL_PATH.with_name('credential.dpapi')
 LEDGER_PATH=MAIL_PATH.with_name('usage.jsonl')
 LEDGER=[]
 PREFS={}
+UPDATES=Updates(MAIL_PATH.parent/"updates");UPDATING=False
 
 def atomic_write(path,data):
  path.parent.mkdir(parents=True,exist_ok=True)
@@ -46,7 +48,7 @@ def clean_preferences(data):
  for k in ('favorites','opened'):
   v=data.get(k)
   if isinstance(v,list):out[k]=[x for x in v[:2000] if isinstance(x,str) and len(x)<=4096]
- for k in ('sendOnEnter','rememberKey','autoMessages'):
+ for k in ('sendOnEnter','rememberKey','autoMessages','autoUpdateCheck','autoUpdateDownload'):
   if isinstance(data.get(k),bool):out[k]=data[k]
  return out
 
@@ -565,6 +567,7 @@ class Handler(BaseHTTPRequestHandler):
    page=BASE/'studio-en.html' if PREFS.get('language')=='en' and (BASE/'studio-en.html').exists() else HTML;body=page.read_bytes();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(body);return
   if not self.auth():return self.response({'error':'Session locale non autorisée'},403)
   try:
+   if p=='/api/updates':return self.response(UPDATES.snapshot())
    if p=='/api/spending':return self.response(spend_status())
    if p=='/api/key-profiles':return self.response(profile_public())
    if p=='/api/preferences':return self.response(dict(PREFS))
@@ -588,11 +591,22 @@ class Handler(BaseHTTPRequestHandler):
    return self.response({'error':'Route inconnue'},404)
   except Exception as e:return self.response({'error':str(e)},500)
  def do_POST(self):
+  global UPDATING
   if not self.auth():return self.response({'error':'Session locale non autorisée'},403)
   try:
    size=int(self.headers.get('Content-Length','0'))
    if size>60_000_000:return self.response({'error':'Requête trop volumineuse'},413)
    b=json.loads(self.rfile.read(size) or b'{}');p=self.path
+   if UPDATING:return self.response({'error':'Redémarrage en cours.'},409)
+   if p=='/api/updates/check':
+    threading.Thread(target=UPDATES.check,daemon=True).start();return self.response({'ok':True})
+   if p=='/api/updates/download':
+    threading.Thread(target=UPDATES.download,daemon=True).start();return self.response({'ok':True})
+   if p=='/api/updates/install':
+    with LOCK:
+     if any(not j.done for j in JOBS.values()) or AUTO_WAIT:return self.response({'error':'Attends la fin des sessions et de la file automatique.'},409)
+     UPDATES.start_apply();UPDATING=True
+    self.response({'ok':True});threading.Timer(1,lambda:os._exit(0)).start();return
    if p in ('/api/mail','/api/request-start','/api/send-message'):
     target=b.get('to'); text=b.get('text',''); sender=b.get('from','user')
     if not isinstance(text,str) or not text.strip() or len(text)>20000 or not isinstance(target,str) or not target:return self.response({'error':'Message ou destination invalide'},400)
@@ -612,6 +626,7 @@ class Handler(BaseHTTPRequestHandler):
     if b.get('cache_policy','auto') not in ('auto','native','5m','1h'):return self.response({'error':'Politique de cache invalide'},400)
     b['cwd']=resolved_directory(b.get('sid'),b.get('cwd'))
     with LOCK:
+     if UPDATING:return self.response({'error':'Redémarrage en cours.'},409)
      if b.get('sid') and any(x.sid==b['sid'] and not x.done for x in JOBS.values()):return self.response({'error':'Cette conversation est déjà en cours.'},409)
      b['budget']=admit_budget(float(b['budget']));j=Job(b);JOBS[j.id]=j;j.thread.start()
     return self.response({'id':j.id,'sid':j.sid,'budget':j.budget})
@@ -663,6 +678,12 @@ def mcp_bridge():
   except Exception as e:response={'jsonrpc':'2.0','id':m.get('id') if isinstance(m,dict) else None,'error':{'code':-32603,'message':str(e)}}
   print(json.dumps(response,ensure_ascii=False),flush=True)
 
+def update_worker():
+ while True:
+  if PREFS.get('autoUpdateCheck',True) and time.time()-UPDATES.checked>21600:UPDATES.check()
+  if PREFS.get('autoUpdateDownload',False) and UPDATES.state=='available' and UPDATES.info and not UPDATES.info.get('unverified'):UPDATES.download()
+  time.sleep(30)
+
 def queue_worker():
  while True:
   time.sleep(1)
@@ -700,5 +721,5 @@ def main():
  if edge:
   previous=relay_windows();subprocess.Popen([edge,'--app='+url,'--window-size=1450,900'],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));threading.Thread(target=apply_window_logo,args=(previous,),daemon=True).start()
  else:webbrowser.open(url)
- threading.Thread(target=queue_worker,daemon=True).start();server.serve_forever()
+ threading.Thread(target=queue_worker,daemon=True).start();threading.Thread(target=update_worker,daemon=True).start();server.serve_forever()
 if __name__=='__main__':main()

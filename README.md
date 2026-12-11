@@ -1,52 +1,62 @@
+<p align="center"><img src="assets/relay-logo.png" alt="Relay Studio" width="96"></p>
+
 # Relay Studio
 
-**A local desktop workspace for Claude Code and the Anthropic API.**
+A Windows desktop workspace for Claude Code. Bring your own Anthropic API key, pick up existing local conversations and manage several development sessions from one interface.
 
-Relay Studio gives independent developers a graphical interface for managing local Claude Code conversations, projects and concurrent work sessions on Windows. It runs the official Claude Code executable installed on your computer.
+**Development status:** 3.7 is being tested. Public downloads will appear in [Releases](https://github.com/PipoyD/relay-studio/releases) once the build is approved.
 
-> **Status:** Working development build (3.7). Public installation builds will be released only after validation.
+## What you can do
 
-## Features
+- Browse local projects, conversations and nested sessions.
+- Resume work with Claude Code, including supported skills, plugins and MCP tools.
+- Track active sessions, tool activity, questions and image previews.
+- Send messages between sessions and resume agents automatically within configured limits.
+- Choose your model and reasoning effort. Relay does not downgrade them to reduce costs.
+- Store multiple personal API keys in priority order, with safe fallback before execution.
+- Track estimated spending, cache usage and tokens across restarts. Set spending and concurrency limits.
+- Use the French or English interface and configurable keyboard shortcuts.
 
-- Resume existing local Claude Code sessions, with project and conversation hierarchies.
-- Stream responses, tool operations, permission requests and image previews.
-- Use supported local Claude Code settings, skills, plugins and MCP integrations.
-- Send inter-session notes, queue tasks and resume same-project sessions automatically in Full Access mode, subject to configurable limits.
-- Select available models and reasoning effort without automatic quality downgrades.
-- Configure multiple personal API credentials in priority order, with safe fallback before execution on eligible authentication or service failures.
-- Track estimated cost and token usage across restarts, by model and session; configure rolling spend and concurrency limits.
-- Use adaptive prompt caching and targeted session discovery to reduce avoidable input without lowering reasoning effort.
-- French and English interface, local preferences and keyboard shortcuts.
+## Getting started
 
-## Requirements
+Relay requires Windows, [Claude Code](https://code.claude.com/docs/en/setup), Python 3.11 or later, and your own [Anthropic Console](https://platform.claude.com/) API key. A workspace ID may also be required.
 
-- Windows 10/11, Microsoft Edge or a compatible default browser.
-- [Claude Code](https://code.claude.com/docs/en/setup) installed locally and up to date (the installed version must support streaming JSON, permission prompts and budget flags).
-- Your own Anthropic Console API key and, where required, workspace ID.
-- Python 3.11+ for the local bridge and source builds.
-
-## Run from source
+To run the current source, clone the repository and open PowerShell in its root:
 
 ```powershell
 python -m pip install -r requirements.txt
-foreach ($name in @("relay-logo.ico", "relay-logo.png")) {
-    [IO.File]::WriteAllBytes((Join-Path $PWD $name), [Convert]::FromBase64String((Get-Content -Raw "$name.b64")))
-}
-python build-premium.py
-python relay_i18n.py
-python studio.py
+./scripts/run.ps1
 ```
 
-Run `./build.ps1` in PowerShell to produce a standalone Windows launcher in `dist/`. The build script restores the encoded icon assets and generates both interface languages. Claude Code and Python for the MCP bridge remain external dependencies.
+To build the Windows executable locally:
 
-## Security and billing
+```powershell
+./scripts/build.ps1
+```
 
-Relay binds its local service to loopback and authenticates local API requests. Optional credential storage uses Windows Credential Manager and a user-bound DPAPI-encrypted backup; credentials are not included in exported source. Each user supplies and is billed for their own Anthropic API usage. Never share keys, use another person's credentials without authorization, or use fallback to evade provider restrictions. Cost figures are local estimates, not an invoice; already running requests may exceed estimated thresholds. Verify actual charges in Anthropic Console. Full Access permits local tool execution, including file changes: enable it only for trusted projects. Relay does not import Claude.ai OAuth credentials or provide cloud-only subscription connectors. Historical subscription costs cannot be reliably recovered as API charges.
+The executable is written to `dist/`. Claude Code and Python remain external dependencies.
 
-## Independence
+## Updates
 
-Relay Studio is an independent open-source project, not affiliated with or endorsed by Anthropic. Claude Code is an external dependency, installed and used as distributed by Anthropic. Use is subject to [Anthropic's applicable terms and policies](https://www.anthropic.com/legal) and [Claude Code authentication requirements](https://code.claude.com/docs/en/legal-and-compliance). No Claude Code binaries are redistributed.
+Relay checks the repository's stable GitHub releases. An optional setting downloads verified updates automatically. Installation requires a restart and will only proceed when no session or queued task is active. The Windows executable asset must have a SHA-256 digest published by GitHub. Relay keeps a previous executable as a backup.
 
-## Licence
+## Privacy and billing
 
-MIT — see [LICENSE](LICENSE).
+Your conversations, settings, usage history and saved API credentials stay on your machine. Saved keys use Windows Credential Manager and a DPAPI-encrypted backup. Relay uses the installed Claude Code executable and does not collect Claude.ai login tokens. Each user pays for their own API usage.
+
+The spending figures are estimates, not invoices. Requests already in flight can exceed an estimated limit. Check Anthropic Console for actual billing. Full Access allows local tool execution, including file changes, so use it only in trusted projects. Fallback keys are intended for authorized credentials, not for evading provider restrictions.
+
+Relay Studio is an independent project. It is not affiliated with or endorsed by Anthropic. Use of Claude is subject to [Anthropic's terms](https://www.anthropic.com/legal) and the [Claude Code authentication requirements](https://code.claude.com/docs/en/legal-and-compliance). No Claude Code binaries are redistributed.
+
+## Project layout
+
+```text
+assets/          App icon and artwork
+scripts/         Development and build scripts
+src/relay_studio/ Application source and interface
+tests/           Local tests
+```
+
+## License
+
+[MIT](LICENSE)

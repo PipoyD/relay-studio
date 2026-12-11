@@ -4,12 +4,11 @@ __pycache__/
 build/
 dist/
 *.spec
-studio.html
-studio-en.html
-studio-check.js
-studio-en-check.js
-relay-logo.ico
-relay-logo.png
+src/relay_studio/studio.html
+src/relay_studio/studio-en.html
+src/relay_studio/studio-check.js
+src/relay_studio/studio-en-check.js
+src/relay_studio/relay-logo.ico
 .env
 .env.*
 *.dpapi

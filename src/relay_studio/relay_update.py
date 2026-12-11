@@ -1,0 +1,113 @@
+"""Release discovery, verified download and an idle-only Windows restart."""
+import hashlib,json,os,re,subprocess,sys,threading,time,urllib.error,urllib.parse,urllib.request,uuid
+from pathlib import Path
+
+VERSION = "3.7"
+REPO = "PipoyD/relay-studio"
+API = "https://api.github.com/repos/" + REPO + "/releases/latest"
+MAX_BYTES = 180 * 1024 * 1024
+HEADERS = {"User-Agent": "Relay-Studio/" + VERSION, "Accept": "application/vnd.github+json"}
+
+def version_tuple(tag):
+    m = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?", str(tag))
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+def select_release(data):
+    v = version_tuple(data.get("tag_name"))
+    if not v or v <= version_tuple(VERSION) or data.get("draft") or data.get("prerelease"):
+        return None
+    tag = data["tag_name"]
+    names = {"Relay-Studio.exe", "Relay-Studio-" + tag.lstrip("v") + ".exe"}
+    for asset in data.get("assets", []):
+        digest = str(asset.get("digest", ""))
+        url = str(asset.get("browser_download_url", ""))
+        size = asset.get("size")
+        expected = "https://github.com/" + REPO + "/releases/download/" + tag + "/" + str(asset.get("name"))
+        if asset.get("name") in names and url == expected and re.fullmatch(r"sha256:[0-9a-f]{64}", digest) and isinstance(size,int) and 0 < size <= MAX_BYTES:
+            return {"version": tag.lstrip("v"), "url":url,"sha256":digest[7:],"size":size,"page":"https://github.com/"+REPO+"/releases/tag/"+tag}
+    return {"version":tag.lstrip("v"),"page":"https://github.com/"+REPO+"/releases/tag/"+tag,"unverified":True}
+
+def checksum(path):
+    with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+
+class Updates:
+    def __init__(self,root):
+        self.root=Path(root);self.lock=threading.RLock();self.info=None;self.path=None;self.busy=False;self.checked=0;self.error="";self.state="idle"
+    def snapshot(self):
+        with self.lock:return {"current":VERSION,"release":self.info,"state":self.state,"checked":self.checked,"error":self.error,"installable":bool(getattr(sys,"frozen",False) and os.name=="nt")}
+    def check(self):
+        with self.lock:
+            if self.busy:return self.snapshot()
+            self.busy=True;self.state="checking";self.error=""
+        try:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(API,headers=HEADERS),timeout=15) as r:data=json.loads(r.read(2_000_000))
+                info=select_release(data)
+            except urllib.error.HTTPError as e:
+                if e.code!=404:raise
+                info=None
+            with self.lock:
+                self.info=info;self.checked=time.time();self.state="available" if info else "current"
+                if info and not info.get("unverified"):
+                    dest=self.root/("relay-"+info["version"]+".exe")
+                    if dest.is_file() and dest.stat().st_size==info["size"] and checksum(dest)==info["sha256"]:self.path=dest;self.state="ready"
+        except Exception as e:
+            with self.lock:self.error=str(e);self.state="error";self.checked=time.time()
+        finally:
+            with self.lock:self.busy=False
+        return self.snapshot()
+    def download(self):
+        with self.lock:
+            if self.busy or not self.info or self.info.get("unverified"):return self.snapshot()
+            self.busy=True;self.state="downloading";self.error="";info=dict(self.info)
+        partial=None
+        try:
+            self.root.mkdir(parents=True,exist_ok=True);dest=self.root/("relay-"+info["version"]+".exe");partial=dest.with_suffix("."+uuid.uuid4().hex+".part")
+            with urllib.request.urlopen(urllib.request.Request(info["url"],headers={"User-Agent":HEADERS["User-Agent"]}),timeout=30) as r,partial.open("wb") as f:
+                u=urllib.parse.urlparse(r.geturl());host=u.hostname or ""
+                if u.scheme!="https" or not (host=="github.com" or host.endswith(".githubusercontent.com")):raise ValueError("Invalid release download host")
+                total=0;h=hashlib.sha256()
+                while chunk:=r.read(1024*1024):
+                    total+=len(chunk)
+                    if total>info["size"]:raise ValueError("Release size mismatch")
+                    f.write(chunk);h.update(chunk)
+            if total!=info["size"] or h.hexdigest()!=info["sha256"]:raise ValueError("Release checksum mismatch")
+            os.replace(partial,dest)
+            with self.lock:self.path=dest;self.state="ready"
+        except Exception as e:
+            with self.lock:self.error=str(e);self.state="error"
+        finally:
+            if partial and partial.exists():partial.unlink()
+            with self.lock:self.busy=False
+        return self.snapshot()
+    def start_apply(self):
+        with self.lock:
+            if not getattr(sys,"frozen",False) or os.name!="nt":raise ValueError("Install updates from a packaged Windows build.")
+            if self.state!="ready" or not self.path or not self.info or checksum(self.path)!=self.info.get("sha256"):raise ValueError("No verified update ready.")
+            exe=Path(sys.executable).resolve();stage=self.path.resolve();digest=self.info["sha256"]
+            script=self.root/("install-"+uuid.uuid4().hex+".ps1")
+            script.write_text(INSTALLER,encoding="utf-8-sig")
+            subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",str(script),"-Target",str(exe),"-Source",str(stage),"-Digest",digest,"-PidToWait",str(os.getpid())],creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0)|getattr(subprocess,"DETACHED_PROCESS",0),close_fds=True)
+            self.state="installing"
+
+INSTALLER = r"""param([string]$Target,[string]$Source,[string]$Digest,[int]$PidToWait)
+$ErrorActionPreference = 'Stop'
+$Backup = $Target + '.previous'
+$Next = $Target + '.next'
+try {
+    if ((Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Digest) { throw 'Checksum mismatch' }
+    Copy-Item -LiteralPath $Source -Destination $Next -Force
+    if ((Get-FileHash -LiteralPath $Next -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Digest) { throw 'Checksum mismatch' }
+    Wait-Process -Id $PidToWait -Timeout 45 -ErrorAction SilentlyContinue
+    for ($i=0; $i -lt 50; $i++) {
+        try { Move-Item -LiteralPath $Target -Destination $Backup -Force; break } catch { Start-Sleep -Milliseconds 400 }
+    }
+    if (Test-Path -LiteralPath $Target) { throw 'Relay executable is busy' }
+    Move-Item -LiteralPath $Next -Destination $Target
+    Start-Process -FilePath $Target
+} catch {
+    if (!(Test-Path -LiteralPath $Target) -and (Test-Path -LiteralPath $Backup)) { Move-Item -LiteralPath $Backup -Destination $Target }
+    if (Test-Path -LiteralPath $Target) { Start-Process -FilePath $Target }
+    $_ | Out-File -LiteralPath ($Source + '.error.txt')
+}
+"""
