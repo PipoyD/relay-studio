@@ -18,4 +18,19 @@ class DailyUsageTests(unittest.TestCase):
  def test_ledger_reload(self):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d)/'usage.jsonl';w=datetime(2026,12,11,12);p.write_text(json.dumps(self.row(w))+'\n');reloaded=[json.loads(line) for line in p.read_text().splitlines()];self.assertEqual(day_summary(reloaded,now=w.timestamp())['cost'],1)
+class IntegrationTests(unittest.TestCase):
+ def test_backend_persistence_and_daily(self):
+  import studio
+  from unittest.mock import patch
+  from types import SimpleNamespace
+  j=SimpleNamespace(sid='fixture',model='claude-opus-5-5',spent_upper=0.)
+  with tempfile.TemporaryDirectory() as d,patch.object(studio,'LEDGER_PATH',Path(d)/'usage.jsonl'),patch.object(studio,'LEDGER',[]),patch.object(studio,'JOBS',{}),patch.object(studio,'PREFS',{}):
+   studio.record_cost(j,{'cost':1.2,'cost_max':1.5,'cost_status':'estimated','usage':{'input_tokens':100},'calls':1})
+   studio.LEDGER=[];studio.load_ledger();stats=studio.spend_status();self.assertEqual(stats['daily']['cost'],1.2);self.assertEqual(stats['daily_today']['cost'],1.2);self.assertEqual(stats['total'],1.2)
+ def test_compaction_boundary_history(self):
+  import studio
+  from unittest.mock import patch
+  rows=[{'type':'system','subtype':'compact_boundary','compactMetadata':{'preTokens':120000,'trigger':'manual'},'timestamp':'2026-12-11T12:00:00Z'},{'type':'user','message':{'content':'Old context'}}]
+  with patch.object(studio,'lookup',return_value={'file':'fixture'}),patch.object(studio.core,'reverse_records',return_value=iter(rows)):
+   h=studio.history('fixture');self.assertEqual(h[-1]['blocks'][0]['type'],'compact');self.assertEqual(h[-1]['blocks'][0]['pre_tokens'],120000);self.assertEqual(h[0]['blocks'][0]['text'],'Old context')
 if __name__=='__main__':unittest.main()
