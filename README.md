@@ -29,6 +29,9 @@ Relay Studio gives independent developers a graphical interface for managing loc
 
 ```powershell
 python -m pip install -r requirements.txt
+foreach ($name in @("relay-logo.ico", "relay-logo.png")) {
+    [IO.File]::WriteAllBytes((Join-Path $PWD $name), [Convert]::FromBase64String((Get-Content -Raw "$name.b64")))
+}
 python build-premium.py
 python relay_i18n.py
 python studio.py
