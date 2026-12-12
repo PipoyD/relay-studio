@@ -8,10 +8,18 @@ on:
       - 'tests/**'
       - 'requirements*.txt'
       - '.github/workflows/rc14-windows.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/rc14-windows.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: rc14-windows-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test-and-build:
@@ -31,15 +39,59 @@ jobs:
       - name: Build Windows distribution
         shell: pwsh
         run: ./scripts/build.ps1
-      - name: Check standalone bridge
+      - name: Check standalone and embedded bridge
         shell: pwsh
         run: |
           $out = & ./dist/relay_bridge_helper.exe --self-test
-          if ($LASTEXITCODE -ne 0 -or $out.Trim() -ne 'OK') { throw 'Bundled bridge self-test failed' }
+          if ($LASTEXITCODE -ne 0 -or $out.Trim() -ne 'OK') { throw 'Standalone bridge self-test failed' }
+          $app = Get-Item ./dist/Relay-Studio-3.7.0-RC14.exe
+          $p = Start-Process -FilePath $app.FullName -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Packaged application self-test failed' }
+          Get-FileHash -Algorithm SHA256 $app.FullName
       - name: Upload RC14 test build
         uses: actions/upload-artifact@v4
         with:
           name: relay-rc14-windows-build
-          path: |
-            dist/*.exe
+          path: dist/Relay-Studio-3.7.0-RC14.exe
+          if-no-files-found: error
           retention-days: 7
+
+  publish-rc14:
+    needs: test-and-build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: relay-rc14-windows-build
+          path: release
+      - name: Publish immutable RC14 release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx 'VERSION = "3.7.0-rc.14"' src/relay_studio/relay_update.py
+          test -s release/Relay-Studio-3.7.0-RC14.exe
+          if gh release view v3.7.0-rc.14 >/dev/null 2>&1; then
+            echo "RC14 already exists; refusing to overwrite the release."
+            exit 0
+          fi
+          cat > /tmp/rc14-notes.md <<'NOTES'
+          ## Relay Studio 3.7.0 RC14
+
+          - New first-run system scan for Claude Code, Git Bash, the bundled Relay Bridge and WinGet.
+          - Install missing Claude Code and Git components directly from Relay, after explicit confirmation.
+          - Rescan, view installation status and open official instructions in Settings > System setup & repair.
+          - Standalone bundled authentication and MCP bridge: no external Python installation required for the Windows executable.
+          - Windows unit tests, packaged executable smoke test and updated English/French installation guides.
+
+          ### Installation
+          Download the single Windows executable, run it, install missing dependencies when prompted, then configure your own Anthropic API key. Existing RC13 users should quit Relay completely before launching RC14.
+
+          This is a pre-release for testing, not a stable version. The executable is unsigned. Clean-PC installation and live Claude Code authentication still need real-world validation; report issues with redacted logs, never API keys.
+          NOTES
+          gh release create v3.7.0-rc.14 release/Relay-Studio-3.7.0-RC14.exe --target "$GITHUB_SHA" --title "Relay Studio 3.7.0 RC14" --notes-file /tmp/rc14-notes.md --prerelease --latest=false
