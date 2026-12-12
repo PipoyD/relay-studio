@@ -184,7 +184,7 @@ function updateDetailsHtml(u){
 }
 function diagnosticMessage(d,fallback){
  if(!d)return fallback||'';
- return '['+d.code+'] '+d.hint+'\\n\\n'+d.detail;
+ return '['+d.code+'] '+(updateFR()?d.hint:(d.hint_en||d.hint))+'\n\n'+d.detail;
 }
 function updateDialog(u){
  const r=u.release||{},st=u.state,fr=updateFR(),busy=!!u.work?.busy;
