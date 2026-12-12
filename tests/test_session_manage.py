@@ -34,7 +34,7 @@ class SessionManageTests(unittest.TestCase):
   def fake_recycle(paths):got.extend(paths);[shutil.rmtree(p) if p.is_dir() else p.unlink() for p in paths];return True
   with patch.object(studio,'recycle',side_effect=fake_recycle):r=studio.delete_session(SID)
   self.assertEqual(r['trash'],'recycle');self.assertIsNone(r['restore_id'])
-  self.assertEqual(got,[self.file,self.proj/SID],'transcript and same-name folder')
+  self.assertEqual([p.resolve() for p in got],[self.file.resolve(),(self.proj/SID).resolve()],'transcript and same-name folder')
   self.assertFalse(self.file.exists())
   ss=self.saved()['sessionSettings'];self.assertNotIn(SID,ss);self.assertNotIn('parent',ss[KID]);self.assertEqual(ss[KID]['title'],'Enfant')
   self.assertNotIn(SID,self.saved()['contextWindows'])
