@@ -105,9 +105,9 @@ class Updates:
                     with self.lock:self.downloaded=total
             if total!=info["size"] or h.hexdigest()!=info["sha256"]:raise ValueError("Release checksum mismatch")
             os.replace(partial,dest)
-            with self.lock:self.path=dest;self.state="ready"
+            with self.lock:self.path=dest;self.state="ready";self.downloaded=total
         except Exception as e:
-            with self.lock:self.error=str(e);self.state="error"
+            with self.lock:self.error=f"{type(e).__name__}: {e}";self.state="error"
         finally:
             if partial and partial.exists():partial.unlink()
             with self.lock:self.busy=False
