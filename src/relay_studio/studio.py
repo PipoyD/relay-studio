@@ -29,7 +29,7 @@ LEDGER_PATH=MAIL_PATH.with_name('usage.jsonl')
 OUTBOX=Outbox(MAIL_PATH.parent/'outbox')
 LEDGER=[]
 PREFS={}
-UPDATES=Updates(MAIL_PATH.parent/"updates");UPDATING=False
+UPDATES=Updates(MAIL_PATH.parent/"updates");UPDATING=False;NATIVE_WORKSPACE=False
 
 def atomic_write(path,data):
  path.parent.mkdir(parents=True,exist_ok=True)
@@ -682,6 +682,7 @@ def route_message(sender,target,text,kind,source_id=None):
  global DELEGATED_BUDGET
  text=clean_text(text)
  with LOCK:
+  if UPDATING:raise RuntimeError('Redémarrage en cours.')
   if sender==target:raise ValueError('La destination est la session émettrice.')
   meta=lookup(target);active=next((j for j in JOBS.values() if j.sid==target and not j.done),None)
   if not meta and not active:raise ValueError('Session introuvable.')
@@ -736,6 +737,7 @@ def spawn_session(sender,text,title='',model=None,effort=None,source_id=None):
  # New visible session in the caller's project (no --resume: Job pre-assigns the id passed as --session-id).
  global DELEGATED_BUDGET
  with LOCK:
+  if UPDATING:raise RuntimeError('Redémarrage en cours.')
   parent=JOBS.get(source_id)
   if not parent or parent.sid!=sender or parent.done or parent.cancel:parent=None
   title=' '.join(str(title or '').split())[:120] or ' '.join(text.split())[:85]
@@ -765,6 +767,7 @@ def spawn_session(sender,text,title='',model=None,effort=None,source_id=None):
   return result
 def recover_active_reports():
  with LOCK:
+  if UPDATING:return
   if not PREFS.get('autoMessages',True):return
   for j in list(JOBS.values()):
    if j.done or j.cancel or j.run_mode!='bypassPermissions' or not j.proc:continue
@@ -778,6 +781,7 @@ def recover_active_reports():
 def dispatch_waiting():
  global DELEGATED_BUDGET
  with LOCK:
+  if UPDATING:return
   for nid,w in list(AUTO_WAIT.items()):
    if nid not in AUTO_WAIT:continue
    note=w['note'];target=w['target'];kind=note.get('kind')
@@ -1367,7 +1371,7 @@ class Handler(BaseHTTPRequestHandler):
   try:
    if p=='/api/instance':return self.response({'pid':os.getpid(),'product':'Relay Studio','build':BUILD_LABEL,'prereqs':PREREQS or {'checked':False}})
    if p=='/api/setup':return self.response(SETUP.snapshot() if SETUP else {'checked':False})
-   if p=='/api/updates':return self.response(UPDATES.snapshot())
+   if p=='/api/updates':return self.response({**UPDATES.snapshot(),'work':shutdown_status()})
    if p=='/api/resources':return self.response({**backend_resources(),**agent_resources(live_process_ids()),'mode':PREFS.get('resourceMode','balanced'),'max_parallel':parallel_limit(PREFS),'active':sum(not j.done for j in list(JOBS.values()))})
    if p=='/api/spending':return self.response(spend_status(q.get('day',[''])[0]))
    if p=='/api/key-profiles':return self.response(profile_public())
@@ -1410,17 +1414,35 @@ class Handler(BaseHTTPRequestHandler):
    b=json.loads(self.rfile.read(size) or b'{}');p=self.path
    if UPDATING:return self.response({'error':'Redémarrage en cours.'},409)
    if p=='/api/shutdown':
-    if b.get('force') is True:
-     with LOCK:running_jobs=[j for j in JOBS.values() if not j.done];AUTO_WAIT.clear()
-     for j in running_jobs:j.stop()
-     limit=time.time()+10
-     while time.time()<limit and any(not j.done for j in running_jobs):time.sleep(.2)
+    force=b.get('force') is True
     with LOCK:
-     if any(not j.done for j in JOBS.values()) or AUTO_WAIT:return self.response({'error':'Des sessions ou des actions automatiques sont encore en cours.','busy':True},409)
+     status=shutdown_status()
+     if status['setup_busy']:return self.response({'error':'Installation ou diagnostic système en cours.',**status},409)
+     if status['busy'] and not force:return self.response({'error':'Des sessions ou des actions automatiques sont encore en cours.',**status},409)
+     if UPDATING:return self.response({'error':'Redémarrage en cours.'},409)
      UPDATING=True
-    try:flush_session_settings()
-    except OSError:pass
-    self.response({'ok':True});threading.Thread(target=self.server.shutdown,daemon=True).start();return
+     running_jobs=[j for j in JOBS.values() if not j.done]
+     if force:
+      for w in AUTO_WAIT.values():
+       note=w.get('note',{})
+       note.update(state='note_queued' if note.get('kind')=='note' else 'launch_requested',message='Action automatique suspendue à la fermeture de Relay.')
+      AUTO_WAIT.clear()
+      try:persist_mail()
+      except OSError:pass
+    if force:
+     for j in running_jobs:
+      try:j.stop()
+      except OSError:pass
+     limit=time.monotonic()+10
+     while time.monotonic()<limit and any(not j.done for j in running_jobs):time.sleep(.2)
+    with LOCK:
+     status=shutdown_status()
+     if status['busy']:
+      UPDATING=False
+      return self.response({'error':'Des sessions ou des actions automatiques sont encore en cours.',**status},409)
+    try:self.response({'ok':True})
+    finally:threading.Thread(target=finish_exit,args=(self.server,),daemon=True).start()
+    return
    if p=='/api/setup/scan':return self.response(SETUP.start_scan() if SETUP else {'error':'Setup unavailable'},200 if SETUP else 503)
    if p=='/api/setup/install':
     if not SETUP:return self.response({'error':'Setup unavailable'},503)
@@ -1432,9 +1454,13 @@ class Handler(BaseHTTPRequestHandler):
     threading.Thread(target=UPDATES.download,daemon=True).start();return self.response({'ok':True})
    if p=='/api/updates/install':
     with LOCK:
-     if any(not j.done for j in JOBS.values()) or AUTO_WAIT:return self.response({'error':'Attends la fin des sessions et de la file automatique.'},409)
+     status=shutdown_status()
+     if status['busy']:return self.response({'error':'Attends la fin des sessions et de la file automatique.',**status},409)
+     if UPDATING:return self.response({'error':'Redémarrage en cours.'},409)
      UPDATES.start_apply();UPDATING=True
-    self.response({'ok':True});threading.Timer(1,lambda:os._exit(0)).start();return
+    try:self.response({'ok':True})
+    finally:threading.Thread(target=finish_exit,args=(self.server,),daemon=True).start()
+    return
    if p in ('/api/mail','/api/request-start','/api/send-message'):
     target=b.get('to'); text=b.get('text',''); sender=b.get('from','user')
     if not isinstance(text,str) or not text.strip() or len(text)>20000 or not isinstance(target,str) or not target:return self.response({'error':'Message ou destination invalide'},400)
@@ -1620,7 +1646,7 @@ def relay_windows():
  ids=[]
  if win32gui is not None:
   def cb(hwnd,_):
-   if win32gui.IsWindowVisible(hwnd) and win32gui.GetClassName(hwnd)=='Chrome_WidgetWin_1' and win32gui.GetWindowText(hwnd).startswith('Relay Studio 3.7'):ids.append(hwnd)
+   if win32gui.IsWindowVisible(hwnd) and win32gui.GetClassName(hwnd)=='Chrome_WidgetWin_1' and win32gui.GetWindowText(hwnd)=='Relay Studio '+BUILD_LABEL:ids.append(hwnd)
   win32gui.EnumWindows(cb,None)
  return ids
 def apply_window_logo(previous):
@@ -1637,12 +1663,14 @@ def apply_window_logo(previous):
  except Exception:pass
 
 def open_workspace(url):
+ global NATIVE_WORKSPACE
  edges=[Path(os.environ.get('PROGRAMFILES(X86)','C:/Program Files (x86)'))/'Microsoft/Edge/Application/msedge.exe',Path(os.environ.get('PROGRAMFILES','C:/Program Files'))/'Microsoft/Edge/Application/msedge.exe'];edge=next((str(p) for p in edges if p.exists()),None)
  if edge:
   previous=relay_windows();profile=MAIL_PATH.with_name('edge-profile');profile.mkdir(parents=True,exist_ok=True)
   subprocess.Popen([edge,'--app='+url,'--window-size=1450,900','--user-data-dir='+str(profile),'--no-first-run','--no-default-browser-check','--disable-features=Translate'],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0));threading.Thread(target=apply_window_logo,args=(previous,),daemon=True).start()
  else:webbrowser.open(url)
- return bool(edge)
+ NATIVE_WORKSPACE=bool(edge)
+ return NATIVE_WORKSPACE
 
 def restore_workspace(url):
  if win32gui is not None:
@@ -1655,12 +1683,37 @@ def restore_workspace(url):
   except Exception:pass
  open_workspace(url)
 
+def shutdown_status():
+ with LOCK:
+  active=sum(not j.done for j in JOBS.values())
+  queued=len(AUTO_WAIT)
+  setup_state=SETUP.snapshot() if SETUP else {}
+  setup_busy=bool(setup_state.get('busy') and setup_state.get('phase')!='Scanning')
+  return {'active':active,'queued':queued,'setup_busy':setup_busy,'busy':bool(active or queued or setup_busy)}
+
+def close_workspace_windows():
+ # Never kill an Edge process. Only close this running build's native app window.
+ if not NATIVE_WORKSPACE or win32gui is None:return
+ try:
+  for hwnd in relay_windows():
+   try:win32gui.PostMessage(hwnd,win32con.WM_CLOSE,0,0)
+   except Exception:pass
+ except Exception:pass
+
+def finish_exit(server):
+ # Let the HTTP response reach the UI before closing its native window.
+ time.sleep(.35)
+ try:flush_session_settings()
+ except OSError:pass
+ close_workspace_windows()
+ server.shutdown()
+
 def request_tray_shutdown(server):
  global UPDATING
  with LOCK:
-  if UPDATING or any(not j.done for j in JOBS.values()) or AUTO_WAIT:return False
+  if UPDATING or shutdown_status()['busy']:return False
   UPDATING=True
- threading.Thread(target=server.shutdown,daemon=True).start();return True
+ threading.Thread(target=finish_exit,args=(server,),daemon=True).start();return True
 
 def monitor_windows(server,tray,stop):
  state=WindowLifecycle();pending=False
