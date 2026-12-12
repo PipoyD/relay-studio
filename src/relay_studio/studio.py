@@ -257,7 +257,7 @@ def host_origin_ok(host,origin,port):
  return origin.lower() in {'http://'+a for a in allowed}
 def key_helper_command(python_cmd,script):
  if getattr(sys,'frozen',False):
-  return '"%s" --relay-key-helper'%str(sys.executable).replace(chr(92),'/')
+  return '"%s" --key'%str(BASE/'relay_bridge_helper.exe').replace(chr(92),'/')
  return '"%s" "%s" --key'%(str(python_cmd).replace(chr(92),'/'),str(script).replace(chr(92),'/'))
 
 CREDENTIAL_TARGET='Relay Studio/Anthropic API'
@@ -1166,9 +1166,9 @@ class Job:
     flag='--resume' if b.get('sid') or self.auth_excluded and lookup(self.sid) else '--session-id'
     if flag=='--session-id':CREATED_SIDS.add(self.sid)
     args+=[flag,self.sid]
-   bridge_cmd=python_command()
+   bridge_cmd=str(BASE/'relay_bridge_helper.exe') if getattr(sys,'frozen',False) else python_command()
    bridge_script=BASE/'relay_bridge.py'
-   bridge_args=[str(bridge_script)] if not getattr(sys,'frozen',False) else ['--mcp-bridge']
+   bridge_args=[] if getattr(sys,'frozen',False) else [str(bridge_script)]
    st={'apiKeyHelper':key_helper_command(bridge_cmd,bridge_script)}
    if b['mode']=='bypassPermissions':st['crossSessionInbound']='accept'
    args+=['--settings',json.dumps(st)]
@@ -1719,7 +1719,7 @@ def main():
  if '--mcp-bridge' in sys.argv:
   from relay_bridge import mcp_bridge as relay_mcp_bridge
   return relay_mcp_bridge()
- SETUP=SetupManager(core.exe_path,git_bash_path,lambda:sys.executable if getattr(sys,'frozen',False) else python_command(),lambda:python_works(python_command()))
+ SETUP=SetupManager(core.exe_path,git_bash_path,lambda:BASE/'relay_bridge_helper.exe' if getattr(sys,'frozen',False) else python_command(),lambda:python_works(python_command()))
  if '--self-test' in sys.argv:
   server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
   assert HTML.exists();assert all(f'<title>Relay Studio {BUILD_LABEL}</title>' in (BASE/name).read_text(encoding='utf-8') for name in ('studio.html','studio-en.html'));print('OK',BUILD_LABEL);server.server_close();return
