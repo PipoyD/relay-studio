@@ -1795,7 +1795,7 @@ def main():
   tray=WindowsTray(BASE/'relay-logo.ico',lambda:PREFS.get('language','en'),lambda:restore_workspace(url),quit_from_tray)
   tray_ready=tray.start();native_window=open_workspace(url)
   if tray_ready and native_window:threading.Thread(target=monitor_windows,args=(server,tray,monitor_stop),daemon=True).start()
-  threading.Thread(target=queue_worker,daemon=True).start();threading.Thread(target=update_worker,daemon=True).start();SETUP.start_scan();server.serve_forever()
+  threading.Thread(target=queue_worker,daemon=True).start();threading.Thread(target=update_worker,daemon=True).start();SETUP.start_scan();UPDATES.acknowledge_start();server.serve_forever()
  finally:
   monitor_stop.set()
   if tray:tray.stop()
