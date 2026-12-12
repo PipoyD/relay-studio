@@ -4,6 +4,7 @@ No shell commands, remote scripts or package IDs are accepted from the UI.
 All installation happens only after a click in Relay Studio.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,17 +21,21 @@ LINKS = {
 CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
+def safe_detail(value):
+    return re.sub(r'sk-ant-[A-Za-z0-9_-]{6,}', '[REDACTED API KEY]', str(value))[-8000:]
+
+
 def _check(command, timeout=10):
     """Check that the tool actually runs, not merely that the executable exists."""
     if not command:
-        return False, ''
+        return False, 'Executable not found in known installation locations or PATH.'
     try:
         p = subprocess.run(command, capture_output=True, text=True, timeout=timeout,
                            creationflags=CREATE_NO_WINDOW)
-        output = (p.stdout or p.stderr or '').strip().splitlines()
-        return p.returncode == 0, (output[0][:180] if output else '')
+        output = ((p.stdout or '') + '\n' + (p.stderr or '')).strip()
+        return p.returncode == 0, safe_detail(output if p.returncode == 0 else f'Exit code {p.returncode}: {output}')
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        return False, str(exc)[:180]
+        return False, safe_detail(type(exc).__name__ + ': ' + str(exc))
 
 
 def _winget_path():
@@ -137,17 +142,17 @@ class SetupManager:
                         result = subprocess.run(cmd, capture_output=True, text=True,
                                                 timeout=900, creationflags=CREATE_NO_WINDOW)
                         message = ((result.stdout or '') + '\n' + (result.stderr or '')).strip()
-                        detail = ' '.join(message.split())[-300:] or ('Exit code ' + str(result.returncode))
+                        detail = safe_detail(f'WinGet exit code {result.returncode} (0x{result.returncode & 0xffffffff:08X})\n{message}')
                         log.append({'component': name, 'ok': result.returncode == 0,
                                     'message': detail})
                     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                        log.append({'component': name, 'ok': False, 'message': str(exc)[:300]})
+                        log.append({'component': name, 'ok': False, 'message': safe_detail(type(exc).__name__ + ': ' + str(exc))})
                     self._set(log=list(log))
                 self._set(phase='Verifying')
                 self.scan()
                 failed = [x['component'] for x in log if not x['ok']]
                 if failed:
-                    self._set(error='Installation failed for: ' + ', '.join(failed))
+                    self._set(error='\n'.join(x['component'] + ': ' + x['message'] for x in log if not x['ok']))
             except Exception as exc:
                 self._set(error=str(exc)[:300])
             finally:
