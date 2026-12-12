@@ -1440,7 +1440,9 @@ class Handler(BaseHTTPRequestHandler):
      if status['busy']:
       UPDATING=False
       return self.response({'error':'Des sessions ou des actions automatiques sont encore en cours.',**status},409)
-    self.response({'ok':True});threading.Thread(target=finish_exit,args=(self.server,),daemon=True).start();return
+    try:self.response({'ok':True})
+    finally:threading.Thread(target=finish_exit,args=(self.server,),daemon=True).start()
+    return
    if p=='/api/setup/scan':return self.response(SETUP.start_scan() if SETUP else {'error':'Setup unavailable'},200 if SETUP else 503)
    if p=='/api/setup/install':
     if not SETUP:return self.response({'error':'Setup unavailable'},503)
@@ -1456,7 +1458,9 @@ class Handler(BaseHTTPRequestHandler):
      if status['busy']:return self.response({'error':'Attends la fin des sessions et de la file automatique.',**status},409)
      if UPDATING:return self.response({'error':'Redémarrage en cours.'},409)
      UPDATES.start_apply();UPDATING=True
-    self.response({'ok':True});threading.Thread(target=finish_exit,args=(self.server,),daemon=True).start();return
+    try:self.response({'ok':True})
+    finally:threading.Thread(target=finish_exit,args=(self.server,),daemon=True).start()
+    return
    if p in ('/api/mail','/api/request-start','/api/send-message'):
     target=b.get('to'); text=b.get('text',''); sender=b.get('from','user')
     if not isinstance(text,str) or not text.strip() or len(text)>20000 or not isinstance(target,str) or not target:return self.response({'error':'Message ou destination invalide'},400)
@@ -1683,7 +1687,8 @@ def shutdown_status():
  with LOCK:
   active=sum(not j.done for j in JOBS.values())
   queued=len(AUTO_WAIT)
-  setup_busy=bool(SETUP and SETUP.snapshot().get('busy'))
+  setup_state=SETUP.snapshot() if SETUP else {}
+  setup_busy=bool(setup_state.get('busy') and setup_state.get('phase')!='Scanning')
   return {'active':active,'queued':queued,'setup_busy':setup_busy,'busy':bool(active or queued or setup_busy)}
 
 def close_workspace_windows():
