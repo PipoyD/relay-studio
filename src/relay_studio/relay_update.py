@@ -2,7 +2,7 @@
 import hashlib,json,os,re,subprocess,sys,threading,time,urllib.error,urllib.parse,urllib.request,uuid
 from pathlib import Path
 
-VERSION = "3.7.0-rc.13"
+VERSION = "3.7.0-rc.14"
 REPO = "PipoyD/relay-studio"
 API = "https://api.github.com/repos/" + REPO + "/releases"
 MAX_BYTES = 180 * 1024 * 1024
