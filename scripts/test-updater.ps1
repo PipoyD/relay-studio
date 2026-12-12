@@ -27,12 +27,19 @@ try {
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Script -Target $Target -Source $Source -Digest $digest -Version '3.7.3' -Nonce ([guid]::NewGuid().ToString('N')) -Status $Status -Receipt $Receipt -SmokeTest
     if ($LASTEXITCODE -eq 0) { throw 'Corrupt update was accepted' }
     if ((Get-FileHash $Target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) { throw 'Corrupt update modified target' }
+    if ((Get-Content $Status -Raw | ConvertFrom-Json).phase -ne 'error') { throw 'Missing corrupt-update error status' }
     # Valid digest but non-executable replacement: rollback after failed launch.
     $bad = (Get-FileHash $Source -Algorithm SHA256).Hash.ToLowerInvariant()
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Script -Target $Target -Source $Source -Digest $bad -Version '3.7.3' -Nonce ([guid]::NewGuid().ToString('N')) -Status $Status -Receipt $Receipt -SmokeTest
     if ($LASTEXITCODE -eq 0) { throw 'Invalid executable was accepted' }
     if ((Get-FileHash $Target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) { throw 'Rollback failed' }
+    $failure = Get-Content $Status -Raw | ConvertFrom-Json
+    if ($failure.phase -ne 'error' -or $failure.message -notmatch 'Previous executable restored') { throw 'Missing rollback confirmation' }
     Write-Output 'Updater transaction, checksum, cleanup and rollback: PASS'
 } finally {
     Remove-Item -LiteralPath $Temp -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+# The last child process intentionally failed. All assertions above must pass
+# before returning success to the GitHub Actions PowerShell wrapper.
+exit 0
