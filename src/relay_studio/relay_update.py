@@ -127,7 +127,7 @@ class Updates:
             status.write_text(json.dumps({"phase":"starting","percent":0,"target":str(exe),"version":self.info["version"],"message":"Starting Windows updater"}),encoding="utf-8")
             env={k:v for k,v in os.environ.items() if not k.startswith("_PYI_") and k not in ("_MEIPASS2","PYTHONHOME","PYTHONPATH")}
             env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
-            powershell=Path(os.environ.get("SystemRoot",r"C:\\Windows"))/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+            powershell=Path(os.environ.get("SystemRoot",r"C:\Windows"))/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
             args=[str(powershell),"-NoProfile","-NonInteractive","-STA","-ExecutionPolicy","Bypass","-File",str(script),"-Target",str(exe),"-Source",str(stage),"-Digest",digest,"-PidToWait",str(os.getpid()),"-Version",self.info["version"],"-Nonce",nonce,"-Status",str(status),"-Receipt",str(receipt)]
             try:
                 # A frozen application's private DLL directory can break external system programs.
@@ -149,7 +149,9 @@ class Updates:
         path=self.root/("started-"+nonce+".json")
         try:
             self.root.mkdir(parents=True,exist_ok=True)
-            path.write_text(json.dumps({"version":VERSION,"path":str(Path(sys.executable).resolve())}),encoding="utf-8")
+            tmp=path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"version":VERSION,"path":str(Path(sys.executable).resolve())}),encoding="utf-8")
+            os.replace(tmp,path)
             return True
         except OSError:return False
 
