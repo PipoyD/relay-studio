@@ -5,6 +5,14 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'/'relay_studio'))
 import relay_update as u
 
 class ReleaseTests(unittest.TestCase):
+ def setUp(self):
+  p=patch.object(u,'VERSION','3.7.0-rc.14');p.start();self.addCleanup(p.stop)
+ def test_stable_patch_upgrades_rc(self):
+  self.assertEqual(u.select_release(self.release('v3.7.1'),'stable')['version'],'3.7.1')
+  with patch.object(u,'VERSION','3.7.1'):
+   self.assertIsNone(u.select_release(self.release('v3.7.0-rc.14'),'test'))
+   self.assertIsNone(u.select_release(self.release('v3.7.1'),'stable'))
+   self.assertEqual(u.select_release(self.release('v3.7.2'),'stable')['version'],'3.7.2')
  def release(self,tag='v3.8',digest=None):
   data=b'fixture'; return {'tag_name':tag,'draft':False,'prerelease':False,'assets':[{'name':'Relay-Studio.exe','digest':digest or 'sha256:'+hashlib.sha256(data).hexdigest(),'size':len(data),'browser_download_url':f'https://github.com/{u.REPO}/releases/download/{tag}/Relay-Studio.exe'}]}
  def test_valid(self):self.assertEqual(u.select_release(self.release())['version'],'3.8')
