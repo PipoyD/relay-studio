@@ -1,4 +1,4 @@
-name: 3.7.1 Windows setup validation
+name: Windows release validation
 
 on:
   pull_request:
@@ -92,4 +92,4 @@ jobs:
 
           For users upgrading from an older RC, manually close any remaining old Edge window once. If automatic update is unavailable, download the new executable directly. The executable is unsigned; real-world Windows restart behavior still needs confirmation.
           NOTES
-          gh release create v3.7.1 release/Relay-Studio-3.7.1.exe --target "$GITHUB_SHA" --title "Relay Studio 3.7.0 3.7.1" --notes-file /tmp/371-notes.md --latest
+          gh release create v3.7.1 release/Relay-Studio-3.7.1.exe --target "$GITHUB_SHA" --title "Relay Studio 3.7.1" --notes-file /tmp/371-notes.md --latest
