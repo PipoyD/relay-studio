@@ -507,7 +507,7 @@ def git_bash_path():
  # Same search order as Claude Code 2.1.319: CLAUDE_CODE_GIT_BASH_PATH, Program Files, Program Files (x86), then <git>\..\..\bin\bash.exe.
  env=os.environ.get('CLAUDE_CODE_GIT_BASH_PATH')
  if env and Path(env).name.lower() in ('bash.exe','sh.exe','bash','sh') and Path(env).exists():return env
- for p in (r'C:\Program Files\Git\bin\bash.exe',r'C:\Program Files (x86)\Git\bin\bash.exe'):
+ for p in (r'C:\Program Files\Git\bin\bash.exe',r'C:\Program Files (x86)\Git\bin\bash.exe',str(Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'AppData/Local')))/'Programs'/'Git'/'bin'/'bash.exe')):
   if Path(p).exists():return p
  git=shutil.which('git')
  if git:
@@ -1722,7 +1722,13 @@ def main():
  SETUP=SetupManager(core.exe_path,git_bash_path,lambda:BASE/'relay_bridge_helper.exe' if getattr(sys,'frozen',False) else python_command(),lambda:python_works(python_command()))
  if '--self-test' in sys.argv:
   server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
-  assert HTML.exists();assert all(f'<title>Relay Studio {BUILD_LABEL}</title>' in (BASE/name).read_text(encoding='utf-8') for name in ('studio.html','studio-en.html'));print('OK',BUILD_LABEL);server.server_close();return
+  assert HTML.exists();assert all(f'<title>Relay Studio {BUILD_LABEL}</title>' in (BASE/name).read_text(encoding='utf-8') for name in ('studio.html','studio-en.html'))
+  if getattr(sys,'frozen',False):
+   helper=BASE/'relay_bridge_helper.exe';assert helper.is_file()
+   test_env=dict(os.environ,PYINSTALLER_RESET_ENVIRONMENT='1')
+   result=subprocess.run([str(helper),'--self-test'],capture_output=True,text=True,timeout=60,env=test_env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+   assert result.returncode==0 and result.stdout.strip()=='OK', 'Embedded bridge self-test failed'
+  print('OK',BUILD_LABEL);server.server_close();return
  instance=InstanceLock(MAIL_PATH.parent)
  if not instance.acquire():reopen_instance(instance);return
  server=None;tray=None;monitor_stop=threading.Event()
