@@ -37,8 +37,13 @@ def mcp_bridge():
 
 def key_helper():
  req=urllib.request.Request('http://127.0.0.1:'+os.environ['RELAY_KEY_PORT']+'/api/job-key',headers={'X-Relay-Key-Token':os.environ['RELAY_KEY_TOKEN']})
- with urllib.request.urlopen(req,timeout=10) as r:sys.stdout.write(json.load(r)['key'])
+ with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=10) as r:sys.stdout.write(json.load(r)['key'])
 if __name__=="__main__":
  if "--self-test" in sys.argv[1:]:print("OK")
- elif "--key" in sys.argv[1:]:key_helper()
+ elif "--key" in sys.argv[1:]:
+  try:key_helper()
+  except Exception as e:
+   # No credential values or headers in diagnostics.
+   print("Relay key bridge: "+type(e).__name__+": "+str(e),file=sys.stderr)
+   sys.exit(1)
  else:mcp_bridge()
