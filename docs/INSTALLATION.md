@@ -11,7 +11,7 @@ This guide applies to Relay Studio 3.7.0 RC13 on 64-bit Windows. Release candida
 | Windows 10 or 11, 64-bit | Desktop runtime, credentials, notifications and file integration. Windows 11 is the currently tested platform. |
 | [Claude Code](https://code.claude.com/docs/en/setup) | Runs the development agent and tools. Install it separately using the official instructions. |
 | [Git for Windows](https://git-scm.com/download/win) | Git operations and Git Bash used by Claude Code. |
-| [Python 3.11+](https://www.python.org/downloads/windows/) | Required by Relay's key helper and development scripts. Python 3.13.7 was used for the RC13 build. Include Python on PATH. |
+| [Python 3.11+](https://www.python.org/downloads/windows/) | Required by Relay's key helper and development scripts. Python 3.13.7 was used for the RC13 build. In RC14, packaged end-user builds bundle a standalone helper and do not require a separate Python installation. Python 3.11+ is only required for development or running from source. Include Python on PATH when developing. |
 | Microsoft Edge | Recommended for the desktop app window. Without it, Relay may open in a regular browser and desktop lifecycle controls may be unavailable. |
 | [Anthropic Console](https://platform.claude.com/) API key | API access and credits. An organization workspace ID may be needed for keys not scoped to a workspace. |
 
