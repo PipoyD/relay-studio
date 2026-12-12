@@ -1,4 +1,4 @@
-import sys,unittest,hashlib,tempfile,io
+import sys,unittest,hashlib,tempfile,io,json
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'/'relay_studio'))
@@ -33,6 +33,28 @@ class ReleaseTests(unittest.TestCase):
  def test_no_digest(self):self.assertTrue(u.select_release(self.release(digest='bad'))['unverified'])
  def test_wrong_url(self):
   d=self.release();d['assets'][0]['browser_download_url']='https://example.com/Relay-Studio.exe';self.assertTrue(u.select_release(d)['unverified'])
+ def test_refresh_replaces_cached_rc_with_new_patch(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   m=u.Updates(tmp)
+   with patch.object(u,'VERSION','3.7.0-rc.13'):
+    rc=dict(self.release('v3.7.0-rc.14'),prerelease=True)
+    m.info=u.select_release(rc,'test');m.path=Path(tmp)/'old.exe';m.state='ready'
+    m.path.write_bytes(b'fixture')
+    response=io.BytesIO(json.dumps([rc,self.release('v3.7.2')]).encode())
+    with patch.object(u.urllib.request,'urlopen',return_value=response):
+     result=m.check('test')
+    self.assertEqual(result['release']['version'],'3.7.2')
+    self.assertEqual(result['state'],'available')
+    self.assertIsNone(m.path)
+ def test_failed_check_clears_stale_ready_state(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   m=u.Updates(tmp);m.info=u.select_release(self.release());m.path=Path(tmp)/'old.exe';m.state='ready'
+   with patch.object(u.urllib.request,'urlopen',side_effect=OSError('offline')):
+    result=m.check()
+   self.assertEqual(result['state'],'error');self.assertIsNone(result['release']);self.assertIsNone(m.path)
+ def test_latest_release_no_downgrade(self):
+  with patch.object(u,'VERSION','3.7.2'):
+   self.assertIsNone(u.best_release([self.release('v3.7.1'),self.release('v3.7.0-rc.14')],'test'))
  def test_hash_download(self):
   class Response(io.BytesIO):
    def geturl(self):return 'https://release-assets.githubusercontent.com/fixture'
