@@ -109,7 +109,7 @@ class SetupManager:
             try:
                 self.scan()
             except Exception as exc:
-                self._set(error=str(exc)[:300])
+                self._set(error=safe_detail(type(exc).__name__ + ': ' + str(exc)))
             finally:
                 self._set(busy=False, phase='')
         threading.Thread(target=run, daemon=True).start()
@@ -154,7 +154,7 @@ class SetupManager:
                 if failed:
                     self._set(error='\n'.join(x['component'] + ': ' + x['message'] for x in log if not x['ok']))
             except Exception as exc:
-                self._set(error=str(exc)[:300])
+                self._set(error=safe_detail(type(exc).__name__ + ': ' + str(exc)))
             finally:
                 self._set(busy=False, phase='', log=list(log))
         threading.Thread(target=run, daemon=True).start()
