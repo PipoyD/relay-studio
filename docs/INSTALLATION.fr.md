@@ -2,23 +2,22 @@
 
 [English](INSTALLATION.md) | Français
 
-Guide pour Relay Studio 3.7.0 RC13, version de test pour Windows 64 bits.
+Guide pour Relay Studio 3.7.0 RC14, version de test pour Windows 64 bits.
 
 ## Prérequis
 
 - Windows 10 ou 11 (Windows 11 est la plateforme testée).
 - [Claude Code](https://code.claude.com/docs/en/setup), installé séparément.
 - [Git pour Windows](https://git-scm.com/download/win), notamment Git Bash.
-- [Python 3.11 ou supérieur](https://www.python.org/downloads/windows/), accessible dans le PATH. La compilation RC13 utilise Python 3.13.7.
+- [Python 3.11 ou supérieur](https://www.python.org/downloads/windows/), accessible dans le PATH uniquement pour compiler ou lancer les sources. Le binaire RC14 inclut son assistant autonome.
 - Microsoft Edge, recommandé pour la fenêtre de bureau.
 - Une [clé API Anthropic](https://platform.claude.com/) personnelle, avec un identifiant d’espace de travail si nécessaire.
 
-Dans PowerShell, vérifie les installations :
+Au lancement, RC14 vérifie Claude Code et Git Bash et propose d’installer les composants manquants via WinGet, avec ton accord. Si WinGet est indisponible, utilise les liens officiels affichés. Pour un diagnostic manuel dans PowerShell :
 
 ```powershell
 claude --version
 git --version
-python --version
 ```
 
 ## Installer l’exécutable
@@ -27,11 +26,11 @@ python --version
 2. Compare son empreinte SHA-256 avec celle affichée sur GitHub :
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\Relay-Studio-3.7.0-RC13.exe
+   Get-FileHash -Algorithm SHA256 .\Relay-Studio-3.7.0-RC14.exe
    ```
 
 3. Lance le fichier portable. Il n’est actuellement pas signé : ne l’exécute que si tu fais confiance à sa provenance et as vérifié son empreinte. Les bibliothèques Python sont incluses ; il n'est pas nécessaire d'installer `requirements.txt` pour utiliser le binaire.
-4. Dans Paramètres, saisis la clé API et l’identifiant d’espace de travail si requis. Teste la connexion et active éventuellement la mémorisation dans le coffre Windows.
+4. Vérifie le diagnostic système et installe les composants manquants si nécessaire. Dans Paramètres, saisis la clé API et l’identifiant d’espace de travail si requis. Teste la connexion et active éventuellement la mémorisation dans le coffre Windows.
 5. Choisis le dossier de travail, le modèle, l’effort, les limites de budget et les permissions.
 
 ## Mises à jour
@@ -64,7 +63,7 @@ Le binaire est généré dans `dist/`. Les dépendances d’exécution sont dans
 
 ## Vérification et dépannage
 
-- Claude Code, Git ou Python introuvable : vérifie les commandes ci-dessus dans un nouveau terminal.
+- Claude Code ou Git introuvable : relance le diagnostic dans les paramètres et vérifie les commandes dans un nouveau terminal. Python n’est nécessaire que pour les sources.
 - Erreur API 400 espace de travail : retrouve l’identifiant dans Anthropic Console, ou utilise une clé limitée au bon espace.
 - Crédits épuisés : vérifie la console Anthropic. Les nouvelles requêtes concernées sont bloquées.
 - Dossier disparu : sélectionne un dossier de projet existant. Un worktree déplacé peut bloquer la reprise d’une conversation.
