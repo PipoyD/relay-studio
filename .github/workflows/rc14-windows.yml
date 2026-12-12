@@ -50,7 +50,7 @@ jobs:
           $p = Start-Process -FilePath $app.FullName -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'Packaged application self-test failed' }
           Get-FileHash -Algorithm SHA256 $app.FullName
-      - name: Test real Windows updater replacement and rollback
+      - name: Validate updater replacement, corruption rejection and rollback
         shell: pwsh
         run: ./scripts/test-updater.ps1
       - name: Upload 3.7.3 build
