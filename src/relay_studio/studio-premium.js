@@ -109,7 +109,7 @@ async function quitRelay(){
   completeExit();
  }catch(e){
   if(e.offline){
-   if(confirm(fr?'Le service local ne répond pas. Fermer uniquement cette fenêtre ? Les processus éventuels ne seront pas arrêtés.':'The local service is not responding. Close only this window? Any running processes will not be stopped.'))completeExit();
+   if(confirm(fr?'Le service local ne répond pas. Fermer uniquement cette fenêtre ? Les processus éventuels ne seront pas arrêtés.':'The local service is not responding. Close only this window? Any running processes will not be stopped.')){appClosing=true;modal(fr?'<h2>Service local inaccessible</h2><p>Tu peux fermer cette fenêtre. L’arrêt du processus Relay n’a pas été confirmé.</p>':'<h2>Local service unavailable</h2><p>You can close this window. Relay process shutdown has not been confirmed.</p>');try{window.close()}catch{}}
    else if($('settingsStatus'))$('settingsStatus').textContent=e.message;
   }else if($('settingsStatus'))$('settingsStatus').textContent=e.message;else toast(e.message)
  }
