@@ -112,8 +112,8 @@ class SetupManager:
 
     def install(self, names, mode='install'):
         if (not isinstance(names, list) or not names or len(names) > len(PACKAGES)
-                or len(set(names)) != len(names)
-                or any(not isinstance(n, str) or n not in PACKAGES for n in names)):
+                or any(not isinstance(n, str) or n not in PACKAGES for n in names)
+                or len(set(names)) != len(names)):
             raise ValueError('Choose one or more supported dependencies.')
         if mode not in ('install', 'repair'):
             raise ValueError('Unsupported setup action.')
@@ -131,7 +131,7 @@ class SetupManager:
                     package_id = PACKAGES[name]
                     self._set(phase=('Repairing ' if mode == 'repair' else 'Installing ') + name)
                     cmd = [winget, mode, '--id', package_id, '--exact',
-                           '--accept-package-agreements', '--accept-source-agreements',
+                           '--source', 'winget', '--accept-package-agreements', '--accept-source-agreements',
                            '--disable-interactivity', '--silent']
                     try:
                         result = subprocess.run(cmd, capture_output=True, text=True,
