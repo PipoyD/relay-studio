@@ -18,12 +18,28 @@ RULES = [
  ("UPSTREAM", r"overloaded_error|api error: 529|api error: 5\d\d", "Service Anthropic indisponible ou surchargé. Réessaie après vérification de son état."),
 ]
 
+ENGLISH = {
+    "KEY_HELPER": "The local API key bridge failed. Check System setup and the bundled bridge before replacing the key.",
+    "CREDITS": "Insufficient API credits. Check Anthropic billing and the workspace.",
+    "API_KEY": "API key missing or rejected. Check your key in Settings.",
+    "WORKSPACE": "Check the Workspace ID and key permissions for that workspace.",
+    "RATE_LIMIT": "Anthropic rate limit reached. Reduce simultaneous sessions and retry.",
+    "MODEL_ACCESS": "Access denied. Check key, workspace and model permissions.",
+    "DEPENDENCY": "A dependency is missing or broken. Open System setup.",
+    "NETWORK": "Connection failure or timeout. Check the network, proxy, certificate or local service as indicated below.",
+    "FILESYSTEM": "File access denied or file locked. Check permissions and processes using it.",
+    "DISK": "Insufficient disk space. Free some space and retry.",
+    "SESSION": "The session or working directory is unavailable. Check its original location.",
+    "UPSTREAM": "Anthropic is unavailable or overloaded. Check its status and retry.",
+    "UNCLASSIFIED": "The cause could not be classified. See the technical detail below.",
+}
+
 def describe(message):
     detail = str(message or "").strip()
     for code, pattern, hint in RULES:
         if re.search(pattern, detail, re.I):
-            return {"code": code, "hint": hint, "detail": detail}
-    return {"code": "UNCLASSIFIED", "hint": "Consulte le détail technique ci-dessous; la cause n'a pas été identifiée.", "detail": detail}
+            return {"code": code, "hint": hint, "hint_en": ENGLISH[code], "detail": detail}
+    return {"code": "UNCLASSIFIED", "hint": "Consulte le détail technique ci-dessous; la cause n'a pas été identifiée.", "hint_en": ENGLISH["UNCLASSIFIED"], "detail": detail}
 
 def http_error(error):
     status = error.code
