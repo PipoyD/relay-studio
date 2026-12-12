@@ -6,7 +6,7 @@
 
 A Windows desktop workspace for Claude Code. Bring your own Anthropic API key, pick up existing local conversations and manage several development sessions from one interface.
 
-**Development status:** 3.7.0 RC13 is the current release candidate. Download available builds from [Releases](https://github.com/PipoyD/relay-studio/releases). Release candidates are intended for testing, not production use.
+**Development status:** 3.7.0 RC14 is a release candidate intended for testing. Download available builds from [Releases](https://github.com/PipoyD/relay-studio/releases). Release candidates are intended for testing, not production use.
 
 ## What you can do
 
@@ -23,10 +23,10 @@ A Windows desktop workspace for Claude Code. Bring your own Anthropic API key, p
 
 ## Installation
 
-**Windows 10 or 11 (64-bit)** is the target platform. Install [Claude Code](https://code.claude.com/docs/en/setup), [Git for Windows](https://git-scm.com/download/win) and [Python 3.11 or later](https://www.python.org/downloads/windows/). Relay uses Microsoft Edge for its desktop window and your own [Anthropic API key](https://platform.claude.com/).
+**Windows 10 or 11 (64-bit)** is the target platform. Relay requires [Claude Code](https://code.claude.com/docs/en/setup), [Git for Windows](https://git-scm.com/download/win) and your own [Anthropic API key](https://platform.claude.com/). RC14 checks these requirements at launch and offers explicit, user-approved installation using WinGet, or links to the official installer. The packaged RC14 app bundles its own standalone authentication/MCP helper, so **Python is no longer needed by end users**. Python 3.11+ is still required to build or run Relay from source. Relay uses Microsoft Edge for its desktop window.
 
-1. Download the Windows executable from [Releases](https://github.com/PipoyD/relay-studio/releases). No Python packages need to be installed for this build.
-2. Launch Relay Studio and open Settings. Enter your API key and, if required, its workspace ID.
+1. Download the Windows executable from [Releases](https://github.com/PipoyD/relay-studio/releases). Select the RC14 build to use the setup assistant described below.
+2. Launch Relay Studio. On RC14, review the first-run component scan and choose whether to install missing components. The app does not download or install software without confirmation. Then open Settings and enter your API key and, if required, its workspace ID.
 3. Choose a working folder, set a spending limit and start or resume a session.
 
 For detailed prerequisites, troubleshooting, source installation and build instructions, see the [installation guide](docs/INSTALLATION.md).
@@ -45,7 +45,7 @@ python -m pip install -r requirements-build.txt
 ./scripts/build.ps1
 ```
 
-The executable is written to `dist/`. Claude Code, Git and Python remain external requirements. See the [installation guide](docs/INSTALLATION.md) for verification and update instructions.
+The executable is written to `dist/`. Claude Code and Git remain external requirements; the packaged RC14 helper no longer needs system Python. See the [installation guide](docs/INSTALLATION.md) for verification and update instructions.
 
 ## Updates
 

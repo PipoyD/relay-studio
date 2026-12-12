@@ -12,6 +12,7 @@ from relay_outbox import Outbox
 from relay_instance import InstanceLock
 from relay_tray import WindowsTray,WindowLifecycle
 from relay_resources import parallel_limit,child_flags,apply_backend_priority,backend_resources,agent_resources
+from relay_setup import SetupManager
 from functools import lru_cache
 try: import win32gui, win32con
 except ImportError: win32gui=None;win32con=None
@@ -255,6 +256,8 @@ def host_origin_ok(host,origin,port):
  if origin is None or origin=='':return True
  return origin.lower() in {'http://'+a for a in allowed}
 def key_helper_command(python_cmd,script):
+ if getattr(sys,'frozen',False):
+  return '"%s" --key'%str(BASE/'relay_bridge_helper.exe').replace(chr(92),'/')
  return '"%s" "%s" --key'%(str(python_cmd).replace(chr(92),'/'),str(script).replace(chr(92),'/'))
 
 CREDENTIAL_TARGET='Relay Studio/Anthropic API'
@@ -497,12 +500,14 @@ def resume_missing(sid,cwd):
 PREREQ_LINKS={'python':'https://www.python.org/downloads/windows/','git':'https://git-scm.com/downloads/win'}
 PREREQS=None
 def python_command():
+ if getattr(sys,'frozen',False):return sys.executable
  return shutil.which('python.exe') or str(Path(sys.executable).with_name('python.exe'))
+SETUP=None
 def git_bash_path():
  # Same search order as Claude Code 2.1.319: CLAUDE_CODE_GIT_BASH_PATH, Program Files, Program Files (x86), then <git>\..\..\bin\bash.exe.
  env=os.environ.get('CLAUDE_CODE_GIT_BASH_PATH')
  if env and Path(env).name.lower() in ('bash.exe','sh.exe','bash','sh') and Path(env).exists():return env
- for p in (r'C:\Program Files\Git\bin\bash.exe',r'C:\Program Files (x86)\Git\bin\bash.exe'):
+ for p in (r'C:\Program Files\Git\bin\bash.exe',r'C:\Program Files (x86)\Git\bin\bash.exe',str(Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'AppData/Local')))/'Programs'/'Git'/'bin'/'bash.exe')):
   if Path(p).exists():return p
  git=shutil.which('git')
  if git:
@@ -516,7 +521,7 @@ def python_works(cmd):
 def prereq_status(refresh=False):
  global PREREQS
  if PREREQS is not None and not refresh:return PREREQS
- py=python_command();py_ok=python_works(py);bash=git_bash_path()
+ py=python_command();py_ok=getattr(sys,'frozen',False) or python_works(py);bash=git_bash_path()
  PREREQS={'checked':True,'ok':py_ok and bool(bash),
   'python':{'ok':py_ok,'path':py if py_ok else None,'url':PREREQ_LINKS['python'],'message':'' if py_ok else 'Python 3 introuvable : Relay en a besoin pour transmettre la clé API à Claude Code et pour les notes entre sessions. Installe Python 3 (coche « Add python.exe to PATH »), puis relance Relay.'},
   'git':{'ok':bool(bash),'path':bash,'url':PREREQ_LINKS['git'],'message':'' if bash else 'Git pour Windows introuvable : sous Windows, Claude Code a besoin de Git Bash (ou de PowerShell 7) pour exécuter des commandes. Installe Git pour Windows, puis relance Relay.'}}
@@ -1161,9 +1166,9 @@ class Job:
     flag='--resume' if b.get('sid') or self.auth_excluded and lookup(self.sid) else '--session-id'
     if flag=='--session-id':CREATED_SIDS.add(self.sid)
     args+=[flag,self.sid]
-   bridge_cmd=python_command()
+   bridge_cmd=str(BASE/'relay_bridge_helper.exe') if getattr(sys,'frozen',False) else python_command()
    bridge_script=BASE/'relay_bridge.py'
-   bridge_args=[str(bridge_script)]
+   bridge_args=[] if getattr(sys,'frozen',False) else [str(bridge_script)]
    st={'apiKeyHelper':key_helper_command(bridge_cmd,bridge_script)}
    if b['mode']=='bypassPermissions':st['crossSessionInbound']='accept'
    args+=['--settings',json.dumps(st)]
@@ -1361,6 +1366,7 @@ class Handler(BaseHTTPRequestHandler):
   if not self.auth():return self.response({'error':'Session locale non autorisée'},403)
   try:
    if p=='/api/instance':return self.response({'pid':os.getpid(),'product':'Relay Studio','build':BUILD_LABEL,'prereqs':PREREQS or {'checked':False}})
+   if p=='/api/setup':return self.response(SETUP.snapshot() if SETUP else {'checked':False})
    if p=='/api/updates':return self.response(UPDATES.snapshot())
    if p=='/api/resources':return self.response({**backend_resources(),**agent_resources(live_process_ids()),'mode':PREFS.get('resourceMode','balanced'),'max_parallel':parallel_limit(PREFS),'active':sum(not j.done for j in list(JOBS.values()))})
    if p=='/api/spending':return self.response(spend_status(q.get('day',[''])[0]))
@@ -1415,6 +1421,11 @@ class Handler(BaseHTTPRequestHandler):
     try:flush_session_settings()
     except OSError:pass
     self.response({'ok':True});threading.Thread(target=self.server.shutdown,daemon=True).start();return
+   if p=='/api/setup/scan':return self.response(SETUP.start_scan() if SETUP else {'error':'Setup unavailable'},200 if SETUP else 503)
+   if p=='/api/setup/install':
+    if not SETUP:return self.response({'error':'Setup unavailable'},503)
+    try:return self.response(SETUP.install(b.get('components'),b.get('mode','install')))
+    except (ValueError,RuntimeError) as e:return self.response({'error':str(e)},409)
    if p=='/api/updates/check':
     threading.Thread(target=UPDATES.check,args=(PREFS.get('updateChannel'),),daemon=True).start();return self.response({'ok':True})
    if p=='/api/updates/download':
@@ -1701,11 +1712,23 @@ def reopen_instance(instance):
  instance_notice('Relay Studio is already running. Open its existing window, or quit Relay before starting another build.')
 
 def main():
- global PORT
- if '--mcp-bridge' in sys.argv:return mcp_bridge()
+ global PORT,SETUP
+ if '--relay-key-helper' in sys.argv:
+  from relay_bridge import key_helper
+  return key_helper()
+ if '--mcp-bridge' in sys.argv:
+  from relay_bridge import mcp_bridge as relay_mcp_bridge
+  return relay_mcp_bridge()
+ SETUP=SetupManager(core.exe_path,git_bash_path,lambda:BASE/'relay_bridge_helper.exe' if getattr(sys,'frozen',False) else python_command(),lambda:python_works(python_command()))
  if '--self-test' in sys.argv:
   server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
-  assert HTML.exists();assert all(f'<title>Relay Studio {BUILD_LABEL}</title>' in (BASE/name).read_text(encoding='utf-8') for name in ('studio.html','studio-en.html'));print('OK',BUILD_LABEL);server.server_close();return
+  assert HTML.exists();assert all(f'<title>Relay Studio {BUILD_LABEL}</title>' in (BASE/name).read_text(encoding='utf-8') for name in ('studio.html','studio-en.html'))
+  if getattr(sys,'frozen',False):
+   helper=BASE/'relay_bridge_helper.exe';assert helper.is_file()
+   test_env=dict(os.environ,PYINSTALLER_RESET_ENVIRONMENT='1')
+   result=subprocess.run([str(helper),'--self-test'],capture_output=True,text=True,timeout=60,env=test_env,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+   assert result.returncode==0 and result.stdout.strip()=='OK', 'Embedded bridge self-test failed'
+  print('OK',BUILD_LABEL);server.server_close();return
  instance=InstanceLock(MAIL_PATH.parent)
  if not instance.acquire():reopen_instance(instance);return
  server=None;tray=None;monitor_stop=threading.Event()
@@ -1719,7 +1742,7 @@ def main():
   tray=WindowsTray(BASE/'relay-logo.ico',lambda:PREFS.get('language','en'),lambda:restore_workspace(url),quit_from_tray)
   tray_ready=tray.start();native_window=open_workspace(url)
   if tray_ready and native_window:threading.Thread(target=monitor_windows,args=(server,tray,monitor_stop),daemon=True).start()
-  threading.Thread(target=queue_worker,daemon=True).start();threading.Thread(target=update_worker,daemon=True).start();threading.Thread(target=prereq_status,daemon=True).start();server.serve_forever()
+  threading.Thread(target=queue_worker,daemon=True).start();threading.Thread(target=update_worker,daemon=True).start();SETUP.start_scan();server.serve_forever()
  finally:
   monitor_stop.set()
   if tray:tray.stop()

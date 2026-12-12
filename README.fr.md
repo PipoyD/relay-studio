@@ -6,7 +6,7 @@
 
 Relay Studio est un espace de travail Windows pour Claude Code. Il permet de reprendre les conversations locales, de coordonner plusieurs sessions et de suivre les dépenses de l’API Anthropic.
 
-**Version actuelle :** 3.7.0 RC13, une version de test. Les téléchargements sont disponibles dans les [releases GitHub](https://github.com/PipoyD/relay-studio/releases).
+**Version :** 3.7.0 RC14, une version de test. Les téléchargements sont disponibles dans les [releases GitHub](https://github.com/PipoyD/relay-studio/releases).
 
 ## Fonctionnalités
 
@@ -22,7 +22,7 @@ Relay Studio est un espace de travail Windows pour Claude Code. Il permet de rep
 
 Consulte le [guide d’installation](docs/INSTALLATION.fr.md) pour les prérequis, le téléchargement, la configuration, les mises à jour et la compilation.
 
-Relay utilise Claude Code, Git pour Windows et Python 3.11 ou supérieur. L’exécutable inclut les bibliothèques Python nécessaires à l’application. Une clé API Anthropic personnelle est requise.
+Relay utilise Claude Code et Git pour Windows. Au lancement de RC14, un diagnostic vérifie les composants et propose d’installer ceux qui manquent via WinGet, après confirmation. L’exécutable inclut son propre assistant d’authentification et de communication MCP : Python n’est plus requis pour utiliser le binaire. Python 3.11 ou supérieur reste nécessaire pour compiler ou lancer les sources. Une clé API Anthropic personnelle est requise.
 
 ## Confidentialité et facturation
 

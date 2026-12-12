@@ -206,9 +206,79 @@ function ariaTree(hadFocus){let t=$('tree');t.setAttribute('role','tree');t.setA
 $('tree').addEventListener('keydown',e=>{let r=e.target.closest?.('.row');if(!r||e.target!==r||e.altKey||e.ctrlKey||e.metaKey)return;let rows=[...$('tree').querySelectorAll('.row')],i=rows.indexOf(r),lvl=x=>+x.getAttribute('aria-level')||1,exp=r.getAttribute('aria-expanded'),tg=r.querySelector('.arrow[data-toggle]:not(.emptyarrow)'),go=x=>{if(!x)return;ariaTree.key=treeRowKey(x);rows.forEach(y=>y.tabIndex=y===x?0:-1);x.focus()},toggle=()=>{let id=tg.dataset.toggle;if(opened.has(id))opened.delete(id);else opened.add(id);save();ariaTree.key=treeRowKey(r);renderTree()};switch(e.key){case 'ArrowDown':go(rows[i+1]);break;case 'ArrowUp':go(rows[i-1]);break;case 'Home':go(rows[0]);break;case 'End':go(rows[rows.length-1]);break;case 'ArrowRight':if(exp==='false')toggle();else if(exp==='true'&&rows[i+1]&&lvl(rows[i+1])>lvl(r))go(rows[i+1]);else return;break;case 'ArrowLeft':if(exp==='true'&&!$('search').value.trim())toggle();else{let p=rows.slice(0,i).reverse().find(x=>lvl(x)<lvl(r));if(!p)return;go(p)}break;case 'Enter':case ' ':{let s=r.querySelector('[data-session]');if(s){ariaTree.key=treeRowKey(r);selectSession(s.dataset.session);$('app').classList.remove('drawer')}else if(tg)toggle();else return;break}default:return}e.preventDefault()});
 $('tree').addEventListener('mousedown',e=>{let r=e.target.closest?.('.row');if(r)ariaTree.key=treeRowKey(r)});
 $('tree').addEventListener('focusin',e=>{let r=e.target.closest?.('.row');if(r&&e.target===r){ariaTree.key=treeRowKey(r);$('tree').querySelectorAll('.row').forEach(y=>y.tabIndex=y===r?0:-1)}});
-// Startup check of Python 3 and Git Bash (/api/instance prereqs): discreet warning with the install page, hidden for this window once closed.
-const prereqCheck=async(n=0)=>{if(appClosing)return;let r=null;try{r=(await api('/api/instance'))?.prereqs}catch{return}if(!r?.checked){if(n<10)setTimeout(()=>prereqCheck(n+1),3000);return}let miss=[['python','Python 3 introuvable','Relay en a besoin pour transmettre la clé API à Claude Code.'],['git','Git pour Windows introuvable','Claude Code en a besoin (Git Bash) pour exécuter des commandes.']].filter(([k])=>r[k]&&r[k].ok===false);if(!miss.length||$('prereqWarn'))return;let key=miss.map(x=>x[0]).join(',');try{if(sessionStorage.getItem('relayPrereqHidden')===key)return}catch{}let el=document.createElement('div');el.id='prereqWarn';el.className='prereq-warn';el.setAttribute('role','status');el.innerHTML=miss.map(([k,t,d])=>`<p><strong>${t}</strong> · ${d} <a href="${esc(r[k].url||'')}" target="_blank" rel="noopener noreferrer">Page d’installation</a></p>`).join('')+'<button type="button" class="prereq-close" aria-label="Masquer l’avertissement">×</button>';el.querySelector('.prereq-close').onclick=()=>{try{sessionStorage.setItem('relayPrereqHidden',key)}catch{}el.remove()};document.body.append(el)};
-prereqCheck();
+// RC14: first-run setup assistant. Scans are read-only; installs require a user click.
+const setupLabels={claude:'Claude Code',git:'Git for Windows',helper:'Relay Bridge',winget:'Windows Package Manager'};
+let setupDismissed=false,setupShown=false;
+async function setupSnapshot(){return api('/api/setup')}
+async function setupScan(){return api('/api/setup/scan',{})}
+function setupRow(name,info,winget){
+ const label=setupLabels[name]||name,ok=!!info.ok,canInstall=(name==='claude'||name==='git')&&winget;
+ const action=ok?'':canInstall?`<button class="secondary" data-setup-install="${name}">Install</button>`:
+   `<button class="secondary" data-setup-link="${esc(info.url||'')}">Official instructions ↗</button>`;
+ return `<div class="settings-card" style="margin:10px 0;display:flex;align-items:center;gap:12px;justify-content:space-between"><div style="min-width:0"><b>${ok?'✓':'!'} ${esc(label)}</b><small style="display:block;word-break:break-word">${esc(info.detail|| (ok?'Ready':'Missing or not working'))}</small></div>${action}</div>`;
+}
+async function openSetup(showWhenReady=true){
+ let state;
+ try{state=await setupSnapshot();if(!state.checked&&!state.busy){await setupScan();state=await setupSnapshot()}}
+ catch(e){toast('Setup scan unavailable: '+e.message);return}
+ if(!showWhenReady && (state.ok || setupDismissed))return;
+ setupShown=true;
+ function render(r){
+  if(!$('setupPanel'))return;
+  const items=r.components||{},missing=Object.entries(items).filter(([k,v])=>v.required&&!v.ok).map(([k])=>k),
+    actions=Object.entries(items).filter(([k,v])=>v.required&&(k==='claude'||k==='git')&&!v.ok).map(([k])=>k);
+  $('setupPanel').innerHTML=`<h2>System setup</h2><p>Relay checks your PC for required components. Nothing will be installed without your permission.</p>
+   <div style="margin:12px 0">${Object.entries(items).map(([k,v])=>setupRow(k,v,items.winget?.ok)).join('')||'<p>Scanning dependencies…</p>'}</div>
+   <p role="status">${r.busy?'⏳ '+esc(r.phase||'Working…'):r.ok?'✓ All required components are ready.':missing.length?'Missing: '+missing.map(x=>esc(setupLabels[x]||x)).join(', '):'Scan pending.'}</p>
+   ${r.error?`<p style="color:var(--danger,#f28b89)">${esc(r.error)}</p>`:''}
+   ${(r.log||[]).length?`<details><summary>Installation log</summary><pre style="white-space:pre-wrap;max-height:180px;overflow:auto">${esc(r.log.map(x=>x.component+': '+x.message).join('\\n'))}</pre></details>`:''}
+   <div class="modalfooter"><button class="secondary" id="setupRescan" ${r.busy?'disabled':''}>Scan again</button>
+    ${actions.length?`<button class="primary" id="setupInstallAll" ${r.busy||!items.winget?.ok?'disabled':''}>Install missing components</button>`:''}
+    <button class="secondary" id="setupClose">Continue</button></div>`;
+  $('setupClose').onclick=()=>{setupDismissed=true;try{sessionStorage.setItem('relaySetupDismissed','1')}catch{}closeModal()};
+  $('setupRescan').onclick=async()=>{try{await setupScan();await poll()}catch(e){toast(e.message)}};
+  if($('setupInstallAll'))$('setupInstallAll').onclick=()=>installMissing(actions);
+  for(const button of $('setupPanel').querySelectorAll('[data-setup-install]'))button.onclick=()=>installMissing([button.dataset.setupInstall]);
+  for(const button of $('setupPanel').querySelectorAll('[data-setup-link]'))button.onclick=()=>window.open(button.dataset.setupLink,'_blank','noopener');
+ }
+ async function installMissing(names){
+  if(!names.length)return;
+  if(!confirm('Install '+names.map(x=>setupLabels[x]).join(' and ')+' using Windows Package Manager? You may see a Windows permission prompt.'))return;
+  try{await api('/api/setup/install',{components:names,mode:'install'});await poll()}catch(e){toast(e.message)}
+ }
+ async function poll(){
+  if(!$('setupPanel'))return;
+  try{const r=await setupSnapshot();render(r);
+   if(r.busy){setTimeout(poll,1200)}
+  }catch(e){toast('Setup: '+e.message)}
+ }
+ modal('<div id="setupPanel"><h2>System setup</h2><p>Checking this PC…</p></div>');
+ poll();
+}
+async function startupSetupCheck(attempt=0){
+ if(appClosing)return;
+ try{
+  const state=await setupSnapshot();
+  if(!state.checked||state.busy){if(attempt<20)setTimeout(()=>startupSetupCheck(attempt+1),900);return}
+  try{setupDismissed=sessionStorage.getItem('relaySetupDismissed')==='1'}catch{}
+  if(!state.ok&&!setupDismissed&&!setupShown){
+   if(!$('modalback').classList.contains('hide')){setTimeout(()=>startupSetupCheck(attempt+1),1400);return}
+   openSetup(false)
+  }
+ }catch(e){if(attempt<5)setTimeout(()=>startupSetupCheck(attempt+1),1400)}
+}
+const setupPrevSettings=settings;
+settings=function(...args){
+ const result=setupPrevSettings.apply(this,args);
+ if(!$('setupSettingsBtn')){
+  const btn=document.createElement('button');btn.id='setupSettingsBtn';btn.type='button';btn.className='secondary';
+  btn.textContent='System setup & repair';btn.onclick=()=>openSetup(true);
+  $('modal').appendChild(btn);
+ }
+ return result;
+};
+startupSetupCheck();
+
 // Sidebar: rename (menu, F2) and delete (menu, Delete key) a conversation. The server resolves every path from its index.
 const rowSid=r=>r?.querySelector?.('.name[data-session]')?.dataset.session||null;
 const rowOfSid=id=>[...$('tree').querySelectorAll('.row')].find(r=>rowSid(r)===id);
