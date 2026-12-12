@@ -70,6 +70,7 @@ class SetupManager:
         helper = self.helper_path()
         if getattr(sys, 'frozen', False):
             helper_ok, helper_message = _check([str(helper), '--self-test'] if helper and Path(helper).is_file() else [])
+            helper_ok = helper_ok and helper_message.startswith('OK')
             python_required = False
         else:
             helper_ok = self.python_works()
