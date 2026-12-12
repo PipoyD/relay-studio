@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: 372-windows-${{ github.ref }}
+  group: 373-windows-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -46,19 +46,22 @@ jobs:
         run: |
           $out = & ./dist/relay_bridge_helper.exe --self-test
           if ($LASTEXITCODE -ne 0 -or $out.Trim() -ne 'OK') { throw 'Standalone bridge self-test failed' }
-          $app = Get-Item ./dist/Relay-Studio-3.7.2.exe
+          $app = Get-Item ./dist/Relay-Studio-3.7.3.exe
           $p = Start-Process -FilePath $app.FullName -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'Packaged application self-test failed' }
           Get-FileHash -Algorithm SHA256 $app.FullName
-      - name: Upload 3.7.2 build
+      - name: Test real Windows updater replacement and rollback
+        shell: pwsh
+        run: ./scripts/test-updater.ps1
+      - name: Upload 3.7.3 build
         uses: actions/upload-artifact@v4
         with:
-          name: relay-372-windows-build
-          path: dist/Relay-Studio-3.7.2.exe
+          name: relay-373-windows-build
+          path: dist/Relay-Studio-3.7.3.exe
           if-no-files-found: error
           retention-days: 7
 
-  publish-372:
+  publish-373:
     needs: test-and-build
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -68,30 +71,29 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: relay-372-windows-build
+          name: relay-373-windows-build
           path: release
-      - name: Publish immutable 3.7.2 release
+      - name: Publish immutable 3.7.3 release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fx 'VERSION = "3.7.2"' src/relay_studio/relay_update.py
-          test -s release/Relay-Studio-3.7.2.exe
-          if gh release view v3.7.2 >/dev/null 2>&1; then
-            echo "3.7.2 already exists; refusing to overwrite the release."
+          grep -Fx 'VERSION = "3.7.3"' src/relay_studio/relay_update.py
+          test -s release/Relay-Studio-3.7.3.exe
+          if gh release view v3.7.3 >/dev/null 2>&1; then
+            echo "3.7.3 already exists; refusing to overwrite the release."
             exit 0
           fi
-          cat > /tmp/372-notes.md <<'NOTES'
-          ## Relay Studio 3.7.2
+          cat > /tmp/373-notes.md <<'NOTES'
+          ## Relay Studio 3.7.3
 
-          Maintenance release and real upgrade target for 3.7.1.
+          - Show the installed executable location, download location, byte progress and last installation result.
+          - Use a separate Windows updater with a progress window, persistent log, checksum validation, rollback and old executable cleanup after confirmed startup.
+          - Classify authentication, credits, workspace, rate limits, model permissions, local bridge, dependency, network, disk, file and session errors. Preserve provider messages and request IDs where available; redact API keys.
+          - Show WinGet exit codes and diagnostic output rather than generic installation failures.
+          - Test the actual updater script on disposable Windows files, including successful replacement, cleanup and rollback.
 
-          - Refresh the toolbar update dialog from the local service when clicked.
-          - Display live download status and remove misleading stale RC notifications.
-          - Clear cached release state on refresh or network errors and validate the intended version before applying an update.
-          - Keep the existing checksum verification, backup and restart flow.
-
-          To test the in-app updater, launch 3.7.1, check for updates, download 3.7.2 and choose Install and restart. Verify the new window title and that the previous Edge workspace closes. The executable is unsigned; the interactive upgrade still needs a real Windows PC test.
+          Older builds still use their original updater. If the in-app upgrade from 3.7.1 or 3.7.2 fails, close Relay and download 3.7.3 directly. For interactive verification of the new updater, a subsequent release is needed. The executable is unsigned.
           NOTES
-          gh release create v3.7.2 release/Relay-Studio-3.7.2.exe --target "$GITHUB_SHA" --title "Relay Studio 3.7.2" --notes-file /tmp/372-notes.md --latest
+          gh release create v3.7.3 release/Relay-Studio-3.7.3.exe --target "$GITHUB_SHA" --title "Relay Studio 3.7.3" --notes-file /tmp/373-notes.md --latest
