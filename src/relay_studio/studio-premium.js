@@ -173,11 +173,24 @@ function renderUpdateButton(u){
  b.dataset.state=st||'';let label=u?.release?.label||v||'',fr=updateFR();
  b.removeAttribute('title');b.setAttribute('aria-label',st==='ready'?(fr?'Installer Relay Studio ':'Install Relay Studio ')+label:st==='error'?(fr?'Vérifier les mises à jour':'Check for updates'):(fr?'Mise à jour ':'Update ')+label);
 }
+function updateDetailsHtml(u){
+ const fr=updateFR(),last=u.last_install||{},total=Number(u.total)||0,n=Number(u.downloaded)||0;
+ const progress=u.state==='downloading'||u.state==='ready';
+ const path=(label,v)=>v?'<p class="empty" style="overflow-wrap:anywhere">'+label+'<br><code>'+esc(v)+'</code></p>':'';
+ let h=progress&&total?'<progress style="width:100%;accent-color:var(--a)" max="'+total+'" value="'+Math.min(n,total)+'"></progress><p class="empty">'+(n/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+' MiB · '+Math.floor(100*Math.min(n,total)/total)+'%</p>':'';
+ h+=path(fr?'Exécutable actuel :':'Current executable:',u.install_path)+path(fr?'Téléchargement :':'Downloaded file:',u.download_path);
+ if(last.message)h+='<details><summary>'+(fr?'Dernière installation':'Last installation')+' · '+esc(last.phase||'')+'</summary><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(last.message)+'</p>'+path(fr?'Journal :':'Log:',u.cache_path?u.cache_path+'/install-status.json.log':null)+'</details>';
+ return h;
+}
+function diagnosticMessage(d,fallback){
+ if(!d)return fallback||'';
+ return '['+d.code+'] '+(document.documentElement.lang==='fr'?d.hint:(d.hint_en||d.hint))+'\n\n'+d.detail;
+}
 function updateDialog(u){
  const r=u.release||{},st=u.state,fr=updateFR(),busy=!!u.work?.busy;
  let status={idle:fr?'Aucune recherche effectuée':'Not checked',checking:fr?'Recherche en cours…':'Checking…',current:fr?'Tu utilises la dernière version.':'You are up to date.',available:fr?'Nouvelle version disponible':'Update available',downloading:fr?'Téléchargement en cours…':'Downloading…',ready:fr?'Téléchargement vérifié, prêt à installer.':'Verified download, ready to install.',installing:fr?'Redémarrage en cours…':'Restarting…',error:fr?'Vérification indisponible':'Update check unavailable'}[st]||'';
  let primary=st==='ready'?'<button class="primary" id="updGo" '+(busy||!u.installable?'disabled':'')+'>'+(fr?'Installer et redémarrer':'Install and restart')+'</button>':st==='available'&&!r.unverified?'<button class="primary" id="updGet">'+(fr?'Télécharger':'Download')+'</button>':r.unverified?'<button class="primary" id="updPage">GitHub ↗</button>':'';
- let html=`<div id="updateDialog"><h2>${fr?'Mise à jour de Relay Studio':'Relay Studio update'}</h2><p><b>${esc(u.current||'')}</b>${r.version?' → <b>'+esc(r.label||r.version)+'</b>':''}</p><p role="status">${esc(status)}</p>${busy&&st==='ready'?'<p>'+ (fr?'Attends la fin des tâches actives.':'Finish active tasks first.')+'</p>':''}${u.error?'<p class="update-error">'+esc(u.error)+'</p>':''}${r.notes?'<div class="update-notes">'+esc(r.notes)+'</div>':''}<p id="updActionError" class="update-error" role="alert"></p><div class="modalfooter"><button class="secondary" id="updCheck" ${['checking','downloading','installing'].includes(st)?'disabled':''}>${fr?'Rechercher':'Check'}</button>${r.version?'<button class="secondary" id="updSkip">'+(fr?'Ignorer cette version':'Skip this version')+'</button>':''}<button class="secondary" id="updLater">${fr?'Fermer':'Close'}</button>${primary}</div></div>`;
+ let html=`<div id="updateDialog"><h2>${fr?'Mise à jour de Relay Studio':'Relay Studio update'}</h2><p><b>${esc(u.current||'')}</b>${r.version?' → <b>'+esc(r.label||r.version)+'</b>':''}</p><p role="status">${esc(status)}</p>${busy&&st==='ready'?'<p>'+ (fr?'Attends la fin des tâches actives.':'Finish active tasks first.')+'</p>':''}${u.error?'<p class="update-error">'+esc(u.error)+'</p>':''}${updateDetailsHtml(u)}${r.notes?'<div class="update-notes">'+esc(r.notes)+'</div>':''}<p id="updActionError" class="update-error" role="alert"></p><div class="modalfooter"><button class="secondary" id="updCheck" ${['checking','downloading','installing'].includes(st)?'disabled':''}>${fr?'Rechercher':'Check'}</button>${r.version?'<button class="secondary" id="updSkip">'+(fr?'Ignorer cette version':'Skip this version')+'</button>':''}<button class="secondary" id="updLater">${fr?'Fermer':'Close'}</button>${primary}</div></div>`;
  modal(html);
  const action=async(btn,fn)=>{btn.disabled=true;try{await fn()}catch(e){if($('updActionError'))$('updActionError').textContent=e.message;btn.disabled=false}};
  $('updLater').onclick=closeModal;
@@ -197,7 +210,7 @@ async function pollUpdate(){
  try{
   let u=await api('/api/updates'),old=updateInfo;renderUpdateButton(u);
   let dialog=$('updateDialog'),visible=dialog&&!$('modalback').classList.contains('hide');
-  const signature=x=>JSON.stringify([x?.state,x?.release?.version,x?.error,x?.work?.busy,x?.installable]);
+  const signature=x=>JSON.stringify([x?.state,x?.release?.version,x?.error,x?.work?.busy,x?.installable,x?.downloaded,x?.last_install?.phase]);
   if(visible&&signature(old)!==signature(u))updateDialog(u);
   let v=u.release?.version,seen='',skip='';try{seen=localStorage.getItem('relayUpdateSeen')||'';skip=localStorage.getItem('relayUpdateSkip')||''}catch{}
   if(v&&['available','ready'].includes(u.state)&&seen!==v&&skip!==v&&$('modalback').classList.contains('hide')){try{localStorage.setItem('relayUpdateSeen',v)}catch{}updateDialog(u)}
