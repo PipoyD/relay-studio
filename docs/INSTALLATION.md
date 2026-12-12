@@ -2,25 +2,24 @@
 
 English | [Français](INSTALLATION.fr.md)
 
-This guide applies to Relay Studio 3.7.0 RC13 on 64-bit Windows. Release candidates are intended for testing.
+This guide applies to Relay Studio 3.7.0 RC14 on 64-bit Windows. Release candidates are intended for testing.
 
 ## Prerequisites
 
 | Requirement | Why it is needed |
 | --- | --- |
 | Windows 10 or 11, 64-bit | Desktop runtime, credentials, notifications and file integration. Windows 11 is the currently tested platform. |
-| [Claude Code](https://code.claude.com/docs/en/setup) | Runs the development agent and tools. Install it separately using the official instructions. |
+| [Claude Code](https://code.claude.com/docs/en/setup) | Runs the development agent and tools. RC14 can offer installation via WinGet. |
 | [Git for Windows](https://git-scm.com/download/win) | Git operations and Git Bash used by Claude Code. |
-| [Python 3.11+](https://www.python.org/downloads/windows/) | Required by Relay's key helper and development scripts. Python 3.13.7 was used for the RC13 build. In RC14, packaged end-user builds bundle a standalone helper and do not require a separate Python installation. Python 3.11+ is only required for development or running from source. Include Python on PATH when developing. |
+| [Python 3.11+](https://www.python.org/downloads/windows/) | Only required for development or running from source. RC14 bundles a standalone helper; packaged end-user builds do not need a separate Python installation. |
 | Microsoft Edge | Recommended for the desktop app window. Without it, Relay may open in a regular browser and desktop lifecycle controls may be unavailable. |
 | [Anthropic Console](https://platform.claude.com/) API key | API access and credits. An organization workspace ID may be needed for keys not scoped to a workspace. |
 
-Install Claude Code and Git first. Open a new PowerShell window and check:
+RC14 automatically scans for Claude Code and Git Bash on launch. Confirm installation in the app if components are missing. If WinGet is unavailable, the app provides official installation links. To diagnose manually, open a fresh PowerShell window and check:
 
 ```powershell
 claude --version
 git --version
-python --version
 ```
 
 If a command is not recognized, check the corresponding installation and PATH, then open a fresh terminal. Do not copy credentials into command history or public issue reports.
@@ -31,11 +30,11 @@ If a command is not recognized, check the corresponding installation and PATH, t
 2. Download its `Relay-Studio-*.exe` asset. Compare its SHA-256 with the digest shown on GitHub:
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\Relay-Studio-3.7.0-RC13.exe
+   Get-FileHash -Algorithm SHA256 .\Relay-Studio-3.7.0-RC14.exe
    ```
 
 3. Run the executable. It is portable and currently unsigned; Windows may display a security warning. Only run a build if you trust its source and have verified its checksum. There is no need to install the packages in `requirements.txt` for the packaged app.
-4. Open Settings, enter your API key, add the workspace ID when required, and test the connection. Optionally select the Windows credential vault to retain the key across restarts.
+4. Review the system scan and install missing components if prompted. You can reopen it from Settings. Then enter your API key, add the workspace ID when required, and test the connection. Optionally select the Windows credential vault to retain the key across restarts.
 5. Choose a working folder, model and reasoning effort. Set a budget per request and a rolling spending cap before enabling automatic session delegation.
 
 Relay uses existing local Claude Code conversations where available. New conversations and API requests use your own authorized Anthropic credentials and incur usage charges. Estimates shown by Relay are not invoices.
@@ -83,7 +82,7 @@ Node.js is optional for syntax checks of the generated JavaScript. No paid API r
 ## Troubleshooting
 
 - **Claude Code not found:** verify `claude --version` in a new terminal. Install it through the official setup guide if unavailable.
-- **Git or Python not found:** install the prerequisite and make sure it can be found on PATH.
+- **Git or Claude Code not found:** use Settings > System setup & repair, or follow the official installation links. Restart Relay if Windows has not refreshed PATH. Python is only needed in source mode.
 - **Workspace ID required / API 400:** find the workspace ID in Anthropic Console, or use a key scoped to the intended workspace.
 - **Credits exhausted:** check Anthropic Console. Relay blocks affected requests; configure only credentials you are authorized to use.
 - **Folder not found:** select an existing project folder. Moved or deleted worktrees may prevent resuming a session.
