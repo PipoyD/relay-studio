@@ -2,20 +2,20 @@
 
 English | [Français](INSTALLATION.fr.md)
 
-This guide applies to Relay Studio 3.7.0 RC14 on 64-bit Windows. Release candidates are intended for testing.
+This guide applies to Relay Studio 3.7.1 on 64-bit Windows.
 
 ## Prerequisites
 
 | Requirement | Why it is needed |
 | --- | --- |
 | Windows 10 or 11, 64-bit | Desktop runtime, credentials, notifications and file integration. Windows 11 is the currently tested platform. |
-| [Claude Code](https://code.claude.com/docs/en/setup) | Runs the development agent and tools. RC14 can offer installation via WinGet. |
+| [Claude Code](https://code.claude.com/docs/en/setup) | Runs the development agent and tools. 3.7.1 can offer installation via WinGet. |
 | [Git for Windows](https://git-scm.com/download/win) | Git operations and Git Bash used by Claude Code. |
-| [Python 3.11+](https://www.python.org/downloads/windows/) | Only required for development or running from source. RC14 bundles a standalone helper; packaged end-user builds do not need a separate Python installation. |
+| [Python 3.11+](https://www.python.org/downloads/windows/) | Only required for development or running from source. 3.7.1 bundles a standalone helper; packaged end-user builds do not need a separate Python installation. |
 | Microsoft Edge | Recommended for the desktop app window. Without it, Relay may open in a regular browser and desktop lifecycle controls may be unavailable. |
 | [Anthropic Console](https://platform.claude.com/) API key | API access and credits. An organization workspace ID may be needed for keys not scoped to a workspace. |
 
-RC14 automatically scans for Claude Code and Git Bash on launch. Confirm installation in the app if components are missing. If WinGet is unavailable, the app provides official installation links. To diagnose manually, open a fresh PowerShell window and check:
+3.7.1 automatically scans for Claude Code and Git Bash on launch. Confirm installation in the app if components are missing. If WinGet is unavailable, the app provides official installation links. To diagnose manually, open a fresh PowerShell window and check:
 
 ```powershell
 claude --version
@@ -30,7 +30,7 @@ If a command is not recognized, check the corresponding installation and PATH, t
 2. Download its `Relay-Studio-*.exe` asset. Compare its SHA-256 with the digest shown on GitHub:
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\Relay-Studio-3.7.0-RC14.exe
+   Get-FileHash -Algorithm SHA256 .\Relay-Studio-3.7.1.exe
    ```
 
 3. Run the executable. It is portable and currently unsigned; Windows may display a security warning. Only run a build if you trust its source and have verified its checksum. There is no need to install the packages in `requirements.txt` for the packaged app.
@@ -43,7 +43,7 @@ Relay uses existing local Claude Code conversations where available. New convers
 
 Use Settings to select the **Stable** or **Test** update channel. Release candidates default to Test. Updates are checksum-verified against the GitHub asset digest; a previous executable is kept as a backup. Wait until sessions and queued tasks are idle before installing an update.
 
-To switch manually, quit Relay cleanly first, including its notification-area process, and launch the new executable. The API credentials (when saved), preferences, usage ledger and recoverable messages are stored under the local Windows user profile, not beside the executable. Do not delete `%LOCALAPPDATA%\RelayStudio` if you want to keep those records. Existing Claude Code transcripts remain under Claude's own configuration directory.
+To switch manually, quit Relay cleanly first, including its notification-area process, and launch the new executable. If upgrading from an old RC, close any leftover Edge workspace manually once; newer builds close their own dedicated workspace on quit and update. A local connection error is not proof of active sessions. The API credentials (when saved), preferences, usage ledger and recoverable messages are stored under the local Windows user profile, not beside the executable. Do not delete `%LOCALAPPDATA%\RelayStudio` if you want to keep those records. Existing Claude Code transcripts remain under Claude's own configuration directory.
 
 ## Build or run the source
 
