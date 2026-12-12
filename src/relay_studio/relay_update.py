@@ -2,7 +2,7 @@
 import hashlib,json,os,re,subprocess,sys,threading,time,urllib.error,urllib.parse,urllib.request,uuid
 from pathlib import Path
 
-VERSION = "3.7.1"
+VERSION = "3.7.2"
 REPO = "PipoyD/relay-studio"
 API = "https://api.github.com/repos/" + REPO + "/releases"
 MAX_BYTES = 180 * 1024 * 1024
@@ -63,16 +63,16 @@ class Updates:
         channel = channel if channel in ("stable","test") else DEFAULT_CHANNEL
         with self.lock:
             if self.busy:return self.snapshot()
-            self.busy=True;self.state="checking";self.error=""
+            self.busy=True;self.state="checking";self.error="";self.info=None;self.path=None
         try:
             try:
-                with urllib.request.urlopen(urllib.request.Request(API+"?per_page=20",headers=HEADERS),timeout=15) as r:data=json.loads(r.read(4_000_000))
+                with urllib.request.urlopen(urllib.request.Request(API+"?per_page=20",headers={**HEADERS,"Cache-Control":"no-cache"}),timeout=15) as r:data=json.loads(r.read(4_000_000))
                 info=best_release(data if isinstance(data,list) else [], channel)
             except urllib.error.HTTPError as e:
                 if e.code!=404:raise
                 info=None
             with self.lock:
-                self.info=info;self.checked=time.time();self.state="available" if info else "current"
+                self.info=info;self.path=None;self.checked=time.time();self.state="available" if info else "current"
                 if info and not info.get("unverified"):
                     dest=self.root/("relay-"+info["version"]+".exe")
                     if dest.is_file() and dest.stat().st_size==info["size"] and checksum(dest)==info["sha256"]:self.path=dest;self.state="ready"
@@ -83,8 +83,8 @@ class Updates:
         return self.snapshot()
     def download(self):
         with self.lock:
-            if self.busy or not self.info or self.info.get("unverified"):return self.snapshot()
-            self.busy=True;self.state="downloading";self.error="";info=dict(self.info)
+            if self.busy or self.state not in ("available","ready") or not self.info or self.info.get("unverified"):return self.snapshot()
+            self.busy=True;self.state="downloading";self.error="";self.path=None;info=dict(self.info)
         partial=None
         try:
             self.root.mkdir(parents=True,exist_ok=True);dest=self.root/("relay-"+info["version"]+".exe");partial=dest.with_suffix("."+uuid.uuid4().hex+".part")
@@ -105,10 +105,12 @@ class Updates:
             if partial and partial.exists():partial.unlink()
             with self.lock:self.busy=False
         return self.snapshot()
-    def start_apply(self):
+    def start_apply(self, expected_version=None):
         with self.lock:
             if not getattr(sys,"frozen",False) or os.name!="nt":raise ValueError("Install updates from a packaged Windows build.")
             if self.state!="ready" or not self.path or not self.info or checksum(self.path)!=self.info.get("sha256"):raise ValueError("No verified update ready.")
+            if expected_version is not None and expected_version != self.info["version"]:raise ValueError("The available update has changed. Check again before installing.")
+            if version_tuple(self.info["version"]) is None or version_tuple(self.info["version"]) <= version_tuple(VERSION):raise ValueError("Refusing to install an older or identical version.")
             exe=Path(sys.executable).resolve();stage=self.path.resolve();digest=self.info["sha256"]
             script=self.root/("install-"+uuid.uuid4().hex+".ps1")
             script.write_text(INSTALLER,encoding="utf-8-sig")

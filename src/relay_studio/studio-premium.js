@@ -161,12 +161,49 @@ function renderQueue(){let c=document.querySelector('.composer');if(!c)return;le
 document.addEventListener('click',async e=>{let b=e.target.closest('[data-q-send],[data-q-edit],[data-q-remove]');if(!b)return;let job=running();if(!job)return;let id=b.dataset.qSend||b.dataset.qEdit||b.dataset.qRemove,action=b.dataset.qSend?'send':'remove';b.disabled=true;try{let r=await api('/api/queue',{job:job.id,id,action});job.queue?.delete(id);if(b.dataset.qEdit){let t=(r.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n\n');$('prompt').value=t+($('prompt').value?'\n\n'+$('prompt').value:'');resizeComposer();$('prompt').focus()}toast(action==='send'?'Message transmis au processus Claude':b.dataset.qEdit?'Message remis dans la zone de saisie':'Message retiré de la file')}catch(err){let c=err.data?.content;if(c){job.queue?.delete(id);let t=c.filter(x=>x.type==='text').map(x=>x.text).join('\n\n');$('prompt').value=t+($('prompt').value?'\n\n'+$('prompt').value:'');resizeComposer()}toast(err.message)}finally{renderQueue()}});
 const rc8Handle=handle;handle=function(job,e){if(e.type==='queue_removed'){job.queue?.delete(e.id)}let r=rc8Handle(job,e);if(['queued','user_sent','queue_removed','queue_cancelled','done'].includes(e.type))renderQueue();return r};
 const rc8Composer=updateComposer;updateComposer=function(...a){let r=rc8Composer.apply(this,a);try{renderQueue()}catch{}return r};
-/* RC8: update icon + one-time popup */
-let updateInfo=null;
+/* Update control: current server state, explicit version and live progress. */
+let updateInfo=null,updatePollBusy=false;
 function busyJobs(){return [...jobs.values()].filter(j=>!j.done).length}
-function renderUpdateButton(u){updateInfo=u;let b=$('updateBtn');if(!b){let s=$('settings2')||$('settings');if(!s)return;b=document.createElement('button');b.id='updateBtn';b.className='icon update-btn';b.innerHTML=ico('arrowDown');b.onclick=()=>openUpdate();s.parentNode.insertBefore(b,s)}let st=u?.state,has=u?.release&&['available','downloading','ready'].includes(st);b.hidden=!(has||st==='error');b.dataset.state=st||'';let label=u?.release?.label||u?.release?.version||'';b.title=st==='ready'?`Relay Studio ${label} prête à installer`:st==='downloading'?`Téléchargement de ${label}…`:st==='error'?'Mise à jour : erreur':`Relay Studio ${label} disponible`;b.setAttribute('aria-label',b.title)}
-function openUpdate(){let u=updateInfo||{},r=u.release||{},busy=Number(u.work?.active||0)+Number(u.work?.queued||0),st=u.state;let notes=(r.notes||'').trim();let main=st==='ready'?(busy?`<button class="primary" disabled>Disponible après ${busy} session${busy>1?'s':''} en cours</button>`:`<button class="primary" id="updGo">Installer et redémarrer</button>`):st==='downloading'?'<button class="primary" disabled>Téléchargement…</button>':r.unverified?`<button class="primary" id="updPage">Ouvrir la page GitHub</button>`:`<button class="primary" id="updGet">Télécharger</button>`;modal(`<h2>Mise à jour de Relay Studio</h2><p><b>${esc(u.current||'')}</b> → <b>${esc(r.label||r.version||'')}</b>${r.size?' · '+(r.size/1048576).toFixed(1)+' Mo':''}</p>${st==='error'&&u.error?`<p class="update-error">${esc(u.error)}</p>`:''}${notes?`<div class="update-notes">${esc(notes)}</div>`:'<p class="empty">Pas de notes de version.</p>'}<div class="modalfooter"><button class="secondary" id="updSkip">Ignorer cette version</button><button class="secondary" id="updLater">Plus tard</button>${main}</div>`);$('updLater').onclick=closeModal;$('updSkip').onclick=()=>{try{localStorage.setItem('relayUpdateSkip',r.version||'')}catch{}closeModal();renderUpdateButton(updateInfo)};if($('updPage'))$('updPage').onclick=()=>window.open(r.page,'_blank');if($('updGet'))$('updGet').onclick=async()=>{try{await api('/api/updates/download',{});toast('Téléchargement lancé');closeModal()}catch(e){toast(e.message)}};if($('updGo'))$('updGo').onclick=async()=>{if(hasUnsubmittedDrafts())return toast('Envoie ou vide le brouillon avant d’installer.');try{await flushPrefs();await api('/api/updates/install',{});completeExit(true)}catch(e){toast(e.message)}}}
-const rc8UpdatePoll=async()=>{if(appClosing)return;try{let u=await api('/api/updates');renderUpdateButton(u);let v=u.release?.version,seen='';try{seen=localStorage.getItem('relayUpdateSeen')||'';if(v&&localStorage.getItem('relayUpdateSkip')===v)$('updateBtn').hidden=true}catch{}if(v&&['available','ready'].includes(u.state)&&seen!==v&&localStorage.getItem('relayUpdateSkip')!==v){try{localStorage.setItem('relayUpdateSeen',v)}catch{}if($('modalback').classList.contains('hide'))openUpdate()}}catch{}};setTimeout(rc8UpdatePoll,5000);setInterval(rc8UpdatePoll,60000);
+const updateFR=()=>document.documentElement.lang==='fr';
+function renderUpdateButton(u){
+ updateInfo=u;let b=$('updateBtn');
+ if(!b){let anchor=$('settings2')||$('settings');if(!anchor)return;b=document.createElement('button');b.type='button';b.id='updateBtn';b.className='icon update-btn';b.innerHTML=ico('arrowDown');b.onclick=()=>openUpdate(true);anchor.parentNode.insertBefore(b,anchor)}
+ let st=u?.state,v=u?.release?.version,skip=false;try{skip=!!v&&localStorage.getItem('relayUpdateSkip')===v}catch{}
+ b.hidden=!(u?.release&&['available','downloading','ready'].includes(st)&&!skip||st==='error');
+ b.dataset.state=st||'';let label=u?.release?.label||v||'',fr=updateFR();
+ b.removeAttribute('title');b.setAttribute('aria-label',st==='ready'?(fr?'Installer Relay Studio ':'Install Relay Studio ')+label:st==='error'?(fr?'Vérifier les mises à jour':'Check for updates'):(fr?'Mise à jour ':'Update ')+label);
+}
+function updateDialog(u){
+ const r=u.release||{},st=u.state,fr=updateFR(),busy=!!u.work?.busy;
+ let status={idle:fr?'Aucune recherche effectuée':'Not checked',checking:fr?'Recherche en cours…':'Checking…',current:fr?'Tu utilises la dernière version.':'You are up to date.',available:fr?'Nouvelle version disponible':'Update available',downloading:fr?'Téléchargement en cours…':'Downloading…',ready:fr?'Téléchargement vérifié, prêt à installer.':'Verified download, ready to install.',installing:fr?'Redémarrage en cours…':'Restarting…',error:fr?'Vérification indisponible':'Update check unavailable'}[st]||'';
+ let primary=st==='ready'?'<button class="primary" id="updGo" '+(busy||!u.installable?'disabled':'')+'>'+(fr?'Installer et redémarrer':'Install and restart')+'</button>':st==='available'&&!r.unverified?'<button class="primary" id="updGet">'+(fr?'Télécharger':'Download')+'</button>':r.unverified?'<button class="primary" id="updPage">GitHub ↗</button>':'';
+ let html=`<div id="updateDialog"><h2>${fr?'Mise à jour de Relay Studio':'Relay Studio update'}</h2><p><b>${esc(u.current||'')}</b>${r.version?' → <b>'+esc(r.label||r.version)+'</b>':''}</p><p role="status">${esc(status)}</p>${busy&&st==='ready'?'<p>'+ (fr?'Attends la fin des tâches actives.':'Finish active tasks first.')+'</p>':''}${u.error?'<p class="update-error">'+esc(u.error)+'</p>':''}${r.notes?'<div class="update-notes">'+esc(r.notes)+'</div>':''}<p id="updActionError" class="update-error" role="alert"></p><div class="modalfooter"><button class="secondary" id="updCheck" ${['checking','downloading','installing'].includes(st)?'disabled':''}>${fr?'Rechercher':'Check'}</button>${r.version?'<button class="secondary" id="updSkip">'+(fr?'Ignorer cette version':'Skip this version')+'</button>':''}<button class="secondary" id="updLater">${fr?'Fermer':'Close'}</button>${primary}</div></div>`;
+ modal(html);
+ const action=async(btn,fn)=>{btn.disabled=true;try{await fn()}catch(e){if($('updActionError'))$('updActionError').textContent=e.message;btn.disabled=false}};
+ $('updLater').onclick=closeModal;
+ $('updCheck').onclick=()=>action($('updCheck'),async()=>{await api('/api/updates/check',{});await pollUpdate()});
+ if($('updSkip'))$('updSkip').onclick=()=>{try{localStorage.setItem('relayUpdateSkip',r.version)}catch{}closeModal();renderUpdateButton(u)};
+ if($('updPage'))$('updPage').onclick=()=>window.open(r.page,'_blank','noopener');
+ if($('updGet'))$('updGet').onclick=()=>action($('updGet'),async()=>{await api('/api/updates/download',{});await pollUpdate()});
+ if($('updGo'))$('updGo').onclick=()=>action($('updGo'),async()=>{if(hasUnsubmittedDrafts())throw Error(fr?'Envoie ou efface le brouillon avant le redémarrage.':'Send or clear drafts before restarting.');await flushPrefs();await api('/api/updates/install',{version:r.version});completeExit(true)});
+}
+async function openUpdate(recheck=false){
+ try{let u=await api('/api/updates');renderUpdateButton(u);if(u.release?.version){try{localStorage.setItem('relayUpdateSeen',u.release.version)}catch{}}updateDialog(u);
+ if(recheck&&!['checking','downloading','installing'].includes(u.state)){await api('/api/updates/check',{});await pollUpdate()}
+ }catch(e){toast(e.message)}
+}
+async function pollUpdate(){
+ if(appClosing||updatePollBusy)return;updatePollBusy=true;
+ try{
+  let u=await api('/api/updates'),old=updateInfo;renderUpdateButton(u);
+  let dialog=$('updateDialog'),visible=dialog&&!$('modalback').classList.contains('hide');
+  const signature=x=>JSON.stringify([x?.state,x?.release?.version,x?.error,x?.work?.busy,x?.installable]);
+  if(visible&&signature(old)!==signature(u))updateDialog(u);
+  let v=u.release?.version,seen='',skip='';try{seen=localStorage.getItem('relayUpdateSeen')||'';skip=localStorage.getItem('relayUpdateSkip')||''}catch{}
+  if(v&&['available','ready'].includes(u.state)&&seen!==v&&skip!==v&&$('modalback').classList.contains('hide')){try{localStorage.setItem('relayUpdateSeen',v)}catch{}updateDialog(u)}
+ }catch(e){if($('updateBtn'))$('updateBtn').hidden=true;if($('updActionError'))$('updActionError').textContent=e.message}finally{updatePollBusy=false}
+}
+setTimeout(pollUpdate,1500);setInterval(pollUpdate,3000);
 /* RC8: working folder setup (first run, browse, folder drop) */
 function knownProjects(){let seen=new Set();return [...sessionList].sort((a,b)=>b.mtime-a.mtime).map(s=>s.cwd||s.project).filter(p=>p&&!seen.has(p)&&seen.add(p)).slice(0,6)}
 async function useFolder(path){let r=await api('/api/folder',{action:'check',path});if(!r.ok)throw new Error('Dossier introuvable : '+path);cwd=r.path;save();updateComposer();if($('cwdInput'))$('cwdInput').value=cwd;return cwd}
