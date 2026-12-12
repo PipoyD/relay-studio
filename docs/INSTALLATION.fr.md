@@ -2,18 +2,18 @@
 
 [English](INSTALLATION.md) | Français
 
-Guide pour Relay Studio 3.7.0 RC14, version de test pour Windows 64 bits.
+Guide pour Relay Studio 3.7.1 sur Windows 64 bits.
 
 ## Prérequis
 
 - Windows 10 ou 11 (Windows 11 est la plateforme testée).
 - [Claude Code](https://code.claude.com/docs/en/setup), installé séparément.
 - [Git pour Windows](https://git-scm.com/download/win), notamment Git Bash.
-- [Python 3.11 ou supérieur](https://www.python.org/downloads/windows/), accessible dans le PATH uniquement pour compiler ou lancer les sources. Le binaire RC14 inclut son assistant autonome.
+- [Python 3.11 ou supérieur](https://www.python.org/downloads/windows/), accessible dans le PATH uniquement pour compiler ou lancer les sources. Le binaire 3.7.1 inclut son assistant autonome.
 - Microsoft Edge, recommandé pour la fenêtre de bureau.
 - Une [clé API Anthropic](https://platform.claude.com/) personnelle, avec un identifiant d’espace de travail si nécessaire.
 
-Au lancement, RC14 vérifie Claude Code et Git Bash et propose d’installer les composants manquants via WinGet, avec ton accord. Si WinGet est indisponible, utilise les liens officiels affichés. Pour un diagnostic manuel dans PowerShell :
+Au lancement, 3.7.1 vérifie Claude Code et Git Bash et propose d’installer les composants manquants via WinGet, avec ton accord. Si WinGet est indisponible, utilise les liens officiels affichés. Pour un diagnostic manuel dans PowerShell :
 
 ```powershell
 claude --version
@@ -26,7 +26,7 @@ git --version
 2. Compare son empreinte SHA-256 avec celle affichée sur GitHub :
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\Relay-Studio-3.7.0-RC14.exe
+   Get-FileHash -Algorithm SHA256 .\Relay-Studio-3.7.1.exe
    ```
 
 3. Lance le fichier portable. Il n’est actuellement pas signé : ne l’exécute que si tu fais confiance à sa provenance et as vérifié son empreinte. Les bibliothèques Python sont incluses ; il n'est pas nécessaire d'installer `requirements.txt` pour utiliser le binaire.
@@ -37,7 +37,7 @@ git --version
 
 Choisis le canal Stable ou Test dans les paramètres. Les RC utilisent Test par défaut. Relay vérifie l’empreinte du téléchargement et conserve l’ancien exécutable. Attends la fin des sessions avant l’installation.
 
-Pour changer de version manuellement, quitte Relay, y compris depuis la zone de notification, puis lance le nouvel exécutable. Ne supprime pas `%LOCALAPPDATA%\RelayStudio` si tu souhaites conserver les paramètres, les dépenses et les messages récupérables. Les conversations Claude restent dans le dossier de configuration de Claude Code.
+Pour changer de version manuellement, quitte Relay, y compris depuis la zone de notification, puis lance le nouvel exécutable. Si une ancienne RC laisse une fenêtre Edge ouverte, ferme-la manuellement une fois. Les nouvelles versions ferment leur fenêtre dédiée lors de l’arrêt et de la mise à jour. Une erreur de connexion locale ne signifie pas que des sessions sont actives. Ne supprime pas `%LOCALAPPDATA%\RelayStudio` si tu souhaites conserver les paramètres, les dépenses et les messages récupérables. Les conversations Claude restent dans le dossier de configuration de Claude Code.
 
 ## Installation depuis les sources
 
