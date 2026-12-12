@@ -13,6 +13,7 @@ from relay_instance import InstanceLock
 from relay_tray import WindowsTray,WindowLifecycle
 from relay_resources import parallel_limit,child_flags,apply_backend_priority,backend_resources,agent_resources
 from relay_setup import SetupManager
+from relay_diagnostics import describe, formatted, http_error
 from functools import lru_cache
 try: import win32gui, win32con
 except ImportError: win32gui=None;win32con=None
@@ -386,7 +387,7 @@ def startup_failure(proc,err):
  try:proc.wait(timeout=5)
  except Exception:pass
  time.sleep(.3)
- text=chr(10).join([x for x in err if x][-6:])
+ text=chr(10).join([x for x in err if x][-30:])[-8000:]
  if 'No conversation found' in text:return 'Session introuvable pour ce dossier de travail. Ouvre le dossier d’origine de la session, ou continue dans une nouvelle session.'
  code=proc.poll() if proc else None
  return 'Claude Code s’est arrêté au démarrage'+(f' (code {code})' if code is not None else '')+(' : '+text if text else '. Aucun détail fourni.')
@@ -1003,6 +1004,9 @@ class Job:
    if event.get('type') in ('done','warning','result','error'):
     for f in ('error','text','message','result'):
      if isinstance(event.get(f),str):event[f]=mask_secrets(event[f])
+    if event.get('error') and event.get('type') in ('done','result'):
+     detail=event.get('error') if isinstance(event.get('error'),str) else event.get('text')
+     if detail:event['diagnostic']=describe(detail)
    if event.get('type')=='result':
     self.result_events.append(event)
     if event.get('context_capacity'):self.context_capacity=event['context_capacity']
@@ -1315,7 +1319,7 @@ class Job:
    with LOCK,self.lock:
     self.accepting=False;self.stop_new=True
     if self.queue:self.add({'type':'queue_cancelled','ids':[x['id'] for x in self.queue]})
-   self.add({'type':'done','code':-1,'error':str(e),'blocked':'credits' if blocked else None,'cancelled':self.cancel})
+   self.add({'type':'done','code':-1,'error':http_error(e) if isinstance(e,urllib.error.HTTPError) else type(e).__name__+': '+str(e),'blocked':'credits' if blocked else None,'cancelled':self.cancel})
   finally:
    with LOCK:KEY_TOKENS.pop(getattr(self,'key_token',None),None)
    process=self.proc
@@ -1355,7 +1359,8 @@ class Handler(BaseHTTPRequestHandler):
   if host_origin_ok(self.headers.get('Host'),self.headers.get('Origin'),PORT):return True
   self.response({'error':'Hôte ou origine non autorisé'},403);return False
  def response(self,obj,status=200):
-  if status>=400 and isinstance(obj.get('error'),str):obj=dict(obj,error=mask_secrets(obj['error']))
+  if status>=400 and isinstance(obj.get('error'),str):
+   detail=mask_secrets(obj['error']);obj=dict(obj,error=detail,diagnostic=describe(detail))
   data=json.dumps(obj,ensure_ascii=False).encode('utf-8');self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data)
  def do_GET(self):
   if not self.guard():return
@@ -1583,12 +1588,9 @@ class Handler(BaseHTTPRequestHandler):
     return self.response(rows)
    return self.response({'error':'Route inconnue'},404)
   except urllib.error.HTTPError as e:
-   msg='API Anthropic : HTTP '+str(e.code)
-   if e.code==400:msg+=' — vérifie le Workspace ID (wrkspc_…) ou utilise une clé limitée à un workspace.'
-   elif e.code in (401,403):msg+=' — vérifie la clé et ses droits.'
-   return self.response({'error':msg},400)
+   return self.response({'error':http_error(e),'upstream_status':e.code},400)
   except ValueError as e:return self.response({'error':str(e)},400)
-  except Exception as e:return self.response({'error':str(e)},500)
+  except Exception as e:return self.response({'error':type(e).__name__+': '+str(e)},500)
 
 def mcp_bridge():
  for st in (sys.stdin,sys.stdout):
