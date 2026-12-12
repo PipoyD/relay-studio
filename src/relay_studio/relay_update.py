@@ -2,7 +2,7 @@
 import hashlib,json,os,re,subprocess,sys,threading,time,urllib.error,urllib.parse,urllib.request,uuid
 from pathlib import Path
 
-VERSION = "3.7.0-rc.14"
+VERSION = "3.7.1"
 REPO = "PipoyD/relay-studio"
 API = "https://api.github.com/repos/" + REPO + "/releases"
 MAX_BYTES = 180 * 1024 * 1024
@@ -129,10 +129,11 @@ try {
     }
     if (Test-Path -LiteralPath $Target) { throw 'Relay executable is busy' }
     Move-Item -LiteralPath $Next -Destination $Target
+    $env:PYINSTALLER_RESET_ENVIRONMENT = '1'
     Start-Process -FilePath $Target
 } catch {
     if (!(Test-Path -LiteralPath $Target) -and (Test-Path -LiteralPath $Backup)) { Move-Item -LiteralPath $Backup -Destination $Target }
-    if (Test-Path -LiteralPath $Target) { Start-Process -FilePath $Target }
+    if (Test-Path -LiteralPath $Target) { $env:PYINSTALLER_RESET_ENVIRONMENT = '1'; Start-Process -FilePath $Target }
     $_ | Out-File -LiteralPath ($Source + '.error.txt')
 }
 """
