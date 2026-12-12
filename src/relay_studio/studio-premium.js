@@ -188,7 +188,7 @@ function updateDialog(u){
  if($('updGo'))$('updGo').onclick=()=>action($('updGo'),async()=>{if(hasUnsubmittedDrafts())throw Error(fr?'Envoie ou efface le brouillon avant le redémarrage.':'Send or clear drafts before restarting.');await flushPrefs();await api('/api/updates/install',{version:r.version});completeExit(true)});
 }
 async function openUpdate(recheck=false){
- try{let u=await api('/api/updates');renderUpdateButton(u);updateDialog(u);
+ try{let u=await api('/api/updates');renderUpdateButton(u);if(u.release?.version){try{localStorage.setItem('relayUpdateSeen',u.release.version)}catch{}}updateDialog(u);
  if(recheck&&!['checking','downloading','installing'].includes(u.state)){await api('/api/updates/check',{});await pollUpdate()}
  }catch(e){toast(e.message)}
 }
