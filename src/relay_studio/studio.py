@@ -1457,7 +1457,7 @@ class Handler(BaseHTTPRequestHandler):
      status=shutdown_status()
      if status['busy']:return self.response({'error':'Attends la fin des sessions et de la file automatique.',**status},409)
      if UPDATING:return self.response({'error':'Redémarrage en cours.'},409)
-     UPDATES.start_apply();UPDATING=True
+     UPDATES.start_apply(b.get('version'));UPDATING=True
     try:self.response({'ok':True})
     finally:threading.Thread(target=finish_exit,args=(self.server,),daemon=True).start()
     return
